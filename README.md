@@ -22,6 +22,8 @@ one manual "Load unpacked" setup; browser-store listings are not available.
 ## Features
 
 - HTTP(S) downloads with parallel ranges where the server supports them.
+- BitTorrent downloads from magnet links and .torrent files, including links to .torrent
+  files on the web; clicking a magnet link in a browser can hand it to the app.
 - Pause/resume for supported transfers, history, scheduling and speed limits.
 - Chrome, Edge, Brave, and Opera media detection and quality selection; selected video/audio tracks
   are combined locally with FFmpeg.
@@ -51,6 +53,9 @@ Releases for updates and always ask before downloading or restarting.
 
 The optional legacy extractor is described in [THIRD-PARTY.md](THIRD-PARTY.md).
 Do not commit its executable. `npm ci` installs the locked media dependencies.
+The app falls back to a distribution FFmpeg automatically when the bundled
+static binary cannot handle an input; install it with `sudo apt install ffmpeg`.
+Set `AWESOME_FFMPEG_PATH=/path/to/ffmpeg` to force a specific executable.
 
 ## Contribute
 
