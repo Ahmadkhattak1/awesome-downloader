@@ -158,6 +158,76 @@ test('a magnet downloads through the engine and completes with exact bytes', asy
   assert.equal(digest(await fs.readFile(d.path)), digest(data));
 });
 
+test('a multi-file torrent keeps one folder and writes every file with exact bytes', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'awesome-torrent-'));
+  const seedFolder = path.join(root, 'seed', 'bundle');
+  const expected = new Map([
+    ['alpha.bin', randomBytes(96 * 1024)],
+    ['nested/beta.bin', randomBytes(64 * 1024)]
+  ]);
+  await fs.mkdir(path.join(seedFolder, 'nested'), { recursive: true });
+  for (const [name, bytes] of expected) await fs.writeFile(path.join(seedFolder, name), bytes);
+
+  const seeder = new WebTorrent({ dht: false, tracker: false, lsd: false });
+  const seeded = await new Promise((resolve, reject) => {
+    try { seeder.seed(seedFolder, resolve); } catch (error) { reject(error); }
+  });
+  assert.equal(seeded.files.length, expected.size, 'seeding a folder must yield a multi-file torrent');
+  const seederPort = seeder.torrentPort;
+  assert.ok(seederPort, 'the seeder must listen for peer connections');
+
+  const leecher = new WebTorrent({ dht: false, tracker: false, lsd: false });
+  const engineClient = {
+    add: (...args) => {
+      const torrent = leecher.add(...args);
+      const dial = (attempt = 0) => {
+        if (torrent.destroyed || torrent.numPeers > 0 || attempt > 20) return;
+        try { torrent.addPeer(`127.0.0.1:${seederPort}`); } catch { /* retry below */ }
+        setTimeout(() => dial(attempt + 1), 300).unref?.();
+      };
+      dial();
+      return torrent;
+    }
+  };
+  const engine = await new DownloadEngine({
+    dataDirectory: path.join(root, 'state'), downloadDirectory: path.join(root, 'downloads'),
+    tickMs: 20, torrentClient: engineClient
+  }).init();
+  const settle = client => new Promise(resolve => {
+    const timer = setTimeout(resolve, 2000); timer.unref?.();
+    try { client.destroy(() => { clearTimeout(timer); resolve(); }); } catch { clearTimeout(timer); resolve(); }
+  });
+  t.after(async () => {
+    await Promise.race([engine.close(), new Promise(resolve => setTimeout(resolve, 5000))]);
+    await Promise.all([settle(seeder), settle(leecher)]);
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  const total = [...expected.values()].reduce((sum, bytes) => sum + bytes.length, 0);
+  const [id] = await engine.add({ urls: [seeded.magnetURI] });
+  const d = engine.downloads.find(item => item.id === id);
+  assert.equal(d.kind, 'torrent');
+  await until(() => ['complete', 'error'].includes(d.status), 30000);
+  assert.equal(d.status, 'complete', d.error);
+  assert.equal(d.total, total);
+  assert.equal(d.progress, 1);
+  assert.equal(d.files, expected.size);
+
+  // One folder named after the torrent, holding the nested layout from the metadata.
+  const folder = path.join(root, 'downloads', seeded.name);
+  assert.equal((await fs.stat(folder)).isDirectory(), true);
+  assert.deepEqual((await fs.readdir(folder)).sort(), ['alpha.bin', 'nested']);
+  assert.deepEqual((await fs.readdir(path.join(folder, 'nested'))), ['beta.bin']);
+  for (const [name, bytes] of expected) {
+    const saved = path.join(folder, name);
+    assert.equal((await fs.stat(saved)).size, bytes.length);
+    assert.equal(digest(await fs.readFile(saved)), digest(bytes));
+  }
+  // The reported path is the first file, inside that folder.
+  assert.ok(d.path.startsWith(folder + path.sep), `${d.path} must live inside ${folder}`);
+  assert.equal(digest(await fs.readFile(d.path)), digest(expected.get('alpha.bin')));
+});
+
 test('torrent adds validate their source and dedupe an active transfer', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'awesome-torrent-'));
   const client = new WebTorrent({ dht: false, tracker: false, lsd: false });
