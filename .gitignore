@@ -10,6 +10,7 @@ TODO.md
 tests/QA.md
 .playwright-cli/
 integration/native-host.cmd
+integration/native-host.sh
 .env
 .env.*
 !.env.example
