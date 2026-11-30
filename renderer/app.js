@@ -318,7 +318,7 @@ if(schedulerMode)$('#scheduler-dialog').addEventListener('cancel',event=>{event.
 start().then(async()=>{
   if(progressMode){showDetails(progressMode);return;}
   if(optionsMode){openSettings();return;}
-  if(addMode){let text='';if(new URLSearchParams(location.search).get('paste')==='1')try{text=await call('clipboard');}catch(error){notify(messageOf(error),true);}openAdd(text,new URLSearchParams(location.search).get('scheduled')||'');return;}
+  if(addMode){const params=new URLSearchParams(location.search);let text='';if(params.get('paste')==='1')try{text=await call('clipboard');}catch(error){notify(messageOf(error),true);}if(!text&&params.get('text'))text=decodeURIComponent(params.get('text'));openAdd(text,params.get('scheduled')||'');return;}
   if(schedulerMode){openScheduler();return;}
   if(integrationMode){
     selectedBrowserName = null;

@@ -261,11 +261,16 @@ export class DownloadEngine extends EventEmitter {
       d.segments=[{start:0,end:result.size-1,downloaded:result.size,done:true}];
       await this.assemble(d,dir,signal,[result.output],true);return;
     }
+    // A web link to a .torrent file — or a response served as one — expands
+    // into the torrent's contents instead of saving the metadata file.
+    const linkedTorrent = /\.torrent(?:[?#]|$)/i.test(d.url);
+    if (linkedTorrent && await this.runLinkedTorrent(d, signal)) return;
     const headers = cleanHeaders(d.headers);
     if (/\.m3u8(?:[?#]|$)/i.test(d.url)) { await this.runHls(d, headers, signal); return; }
     if(d.audioUrl){await this.runPairedTracks(d,headers,signal);return;}
     const info = await probe(d.url, headers, signal);
     const mime = String(info.headers['content-type'] || '');
+    if (!linkedTorrent && /^application\/x-bittorrent/i.test(mime) && await this.runLinkedTorrent(d, signal)) return;
     if (/mpegurl/i.test(mime)) { await this.runHls(d, headers, signal); return; }
     if (/dash\+xml/i.test(mime)) throw new Error('DASH streams need a muxing engine, which is not included yet.');
     if (!d.explicitFilename) { d.filename = suggestedName(info.url, info.headers['content-disposition']); if (!d.explicitCategory) d.category = categoryFor(d.filename); }
@@ -442,6 +447,34 @@ export class DownloadEngine extends EventEmitter {
     segment.end = received > 0 ? received - 1 : null;
     await this.persist();
     this.changed();
+  }
+  // Fetches a linked .torrent file, parses it, and re-runs the download as a
+  // torrent. Returns false when the payload turns out not to be a torrent, so
+  // the ordinary download path can take over with its proper error reporting.
+  async runLinkedTorrent(d, signal) {
+    signal?.throwIfAborted();
+    try {
+      const response = await request(d.url, { headers: cleanHeaders(d.headers), signal });
+      if (![200, 206].includes(response.statusCode)) { response.destroy(); return false; }
+      const chunks = []; let size = 0;
+      for await (const chunk of response) {
+        size += chunk.length;
+        // A torrent file above the metadata limit is not one this app accepts.
+        if (size > 10 * 1024 * 1024) { response.destroy(); return false; }
+        chunks.push(chunk);
+      }
+      const parsed = torrentSource(Buffer.concat(chunks));
+      if (!parsed) return false;
+      d.magnet = parsed.magnet; d.infoHash = parsed.infoHash; d.torrentName = parsed.name; d.kind = 'torrent';
+      if (!d.explicitFilename) { d.filename = safeFilename(parsed.name); if (!d.explicitCategory) d.category = categoryFor(d.filename); }
+      if (parsed.length) d.total = parsed.length;
+      await this.persist(); this.changed();
+      await this.runTorrent(d, signal);
+      return true;
+    } catch (error) {
+      if (signal?.aborted || error.name === 'AbortError') throw error;
+      return false;
+    }
   }
   async runTorrent(d, signal) {
     d.kind = 'torrent';

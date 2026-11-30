@@ -20,7 +20,18 @@ if (process.argv.includes('--native-host')) {
   const progressClosePrompts = new WeakSet();
   if (!locked) app.quit();
   else {
+    // Clicking a magnet link in a browser hands the URL to the OS default
+    // handler: either this instance's command line or a second-instance event.
+    const magnetFromArgv = argv => argv.find(value => /^magnet:\?/i.test(String(value)));
+    let openMagnet = null;
+    if (process.defaultApp && process.argv.length >= 2) {
+      app.setAsDefaultProtocolClient('magnet', process.execPath, [path.resolve(process.argv[1])]);
+    } else {
+      app.setAsDefaultProtocolClient('magnet');
+    }
     app.on('second-instance', (_event, argv) => {
+      const magnet = magnetFromArgv(argv);
+      if (magnet) { openMagnet?.(magnet); return; }
       if (argv.includes('--browser-setup')) {
         browserSetupRequested = true;
         openBrowserSetup?.().catch(error => dialog.showErrorBox('Browser setup unavailable', error.message));
@@ -146,7 +157,7 @@ if (process.argv.includes('--native-host')) {
         await optionsWindow.loadFile(path.join(root,'renderer','index.html'),{query:{options:'1'}});
         showProgress(optionsWindow);
       };
-      const openAddWindow = async ({ paste = false, scheduled = '' } = {}) => {
+      const openAddWindow = async ({ paste = false, scheduled = '', text = '' } = {}) => {
         if (schedulerWindow && !schedulerWindow.isDestroyed()) schedulerWindow.close();
         if (addWindow && !addWindow.isDestroyed()) { showProgress(addWindow); return; }
         addWindow = new BrowserWindow({show:false,width:565,height:430,minWidth:520,minHeight:390,title:'Download File Info',icon:appIconPath,backgroundColor:'#f0f0f0',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
@@ -154,9 +165,17 @@ if (process.argv.includes('--native-host')) {
         addWindow.webContents.setWindowOpenHandler(()=>({action:'deny'}));
         addWindow.webContents.on('will-navigate',event=>event.preventDefault());
         addWindow.on('closed',()=>{addWindow=null;});
-        await addWindow.loadFile(path.join(root,'renderer','index.html'),{query:{add:'1',paste:paste?'1':'0',...(scheduled?{scheduled}: {})}});
+        await addWindow.loadFile(path.join(root,'renderer','index.html'),{query:{add:'1',paste:paste?'1':'0',...(text?{text:encodeURIComponent(text)}:{}),...(scheduled?{scheduled}: {})}});
         showProgress(addWindow);
       };
+      // A magnet link arriving from the OS opens the review dialog prefilled,
+      // so the transfer only starts after the user confirms it.
+      openMagnet = magnet => {
+        if (window && !window.isDestroyed()) { window.show(); window.restore(); window.focus(); }
+        openAddWindow({ text: magnet }).catch(error => dialog.showErrorBox('Could not open that magnet link', error.message));
+      };
+      const startupMagnet = magnetFromArgv(process.argv);
+      if (startupMagnet) openMagnet(startupMagnet);
       const openSchedulerWindow = async () => {
         if (schedulerWindow && !schedulerWindow.isDestroyed()) { showProgress(schedulerWindow); return; }
         schedulerWindow = new BrowserWindow({show:false,width:550,height:430,minWidth:500,minHeight:360,title:'Scheduler',icon:appIconPath,backgroundColor:'#f0f0f0',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});

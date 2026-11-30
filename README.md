@@ -22,6 +22,8 @@ one manual "Load unpacked" setup; browser-store listings are not available.
 ## Features
 
 - HTTP(S) downloads with parallel ranges where the server supports them.
+- BitTorrent downloads from magnet links and .torrent files, including links to .torrent
+  files on the web; clicking a magnet link in a browser can hand it to the app.
 - Pause/resume for supported transfers, history, scheduling and speed limits.
 - Chrome, Edge, Brave, and Opera media detection and quality selection; selected video/audio tracks
   are combined locally with FFmpeg.

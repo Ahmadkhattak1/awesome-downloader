@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import { randomBytes, createHash } from 'node:crypto';
 import WebTorrent from 'webtorrent';
 import { DownloadEngine } from '../core/engine.mjs';
@@ -258,4 +259,107 @@ test('torrent adds validate their source and dedupe an active transfer', async t
   assert.equal(d.category, 'Other');
   await engine.action(first, 'cancel');
   assert.equal(d.status, 'cancelled');
+});
+
+// Boots an engine whose BitTorrent client reaches the local seeder directly,
+// with no tracker or DHT, so a real transfer can complete offline. Both swarm
+// clients are destroyed afterwards: an open listening socket would otherwise
+// keep the whole test process alive.
+async function engineForLocalSwarm(t, root, seeder) {
+  const settle = client => new Promise(resolve => {
+    const timer = setTimeout(resolve, 2000); timer.unref?.();
+    try { client.destroy(() => { clearTimeout(timer); resolve(); }); } catch { clearTimeout(timer); resolve(); }
+  });
+  const leecher = new WebTorrent({ dht: false, tracker: false, lsd: false });
+  const engineClient = {
+    add: (...args) => {
+      const torrent = leecher.add(...args);
+      const dial = (attempt = 0) => {
+        if (torrent.destroyed || torrent.numPeers > 0 || attempt > 20) return;
+        try { torrent.addPeer(`127.0.0.1:${seeder.torrentPort}`); } catch { /* retry below */ }
+        setTimeout(() => dial(attempt + 1), 300).unref?.();
+      };
+      dial();
+      return torrent;
+    }
+  };
+  const engine = await new DownloadEngine({
+    dataDirectory: path.join(root, 'state'), downloadDirectory: path.join(root, 'downloads'),
+    tickMs: 20, torrentClient: engineClient
+  }).init();
+  t.after(async () => {
+    await Promise.race([engine.close(), new Promise(resolve => setTimeout(resolve, 5000))]);
+    await Promise.all([settle(leecher), settle(seeder)]);
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  return engine;
+}
+
+async function serveTorrentFile(t, root, torrentFile, route, mime) {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': mime, 'content-length': torrentFile.length });
+    res.end(req.url === route ? torrentFile : undefined);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  return `http://127.0.0.1:${server.address().port}${route}`;
+}
+
+test('a web link to a .torrent file downloads the torrent, not the metadata file', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'awesome-torrent-link-'));
+  const data = randomBytes(192 * 1024);
+  const seeder = new WebTorrent({ dht: false, tracker: false, lsd: false });
+  const seeded = await new Promise((resolve, reject) => {
+    try { seeder.seed(data, { name: 'linked.bin' }, resolve); } catch (error) { reject(error); }
+  });
+  const engine = await engineForLocalSwarm(t, root, seeder);
+  const url = await serveTorrentFile(t, root, seeded.torrentFile, '/files/linked.torrent', 'application/x-bittorrent');
+
+  const [id] = await engine.add({ url });
+  const d = engine.downloads.find(item => item.id === id);
+  await until(() => ['complete', 'error'].includes(d.status), 30000);
+  assert.equal(d.status, 'complete', d.error);
+  assert.equal(d.kind, 'torrent');
+  assert.equal(d.infoHash, seeded.infoHash);
+  // The saved path is the torrent's contents; no .torrent file remains.
+  assert.equal(d.path, path.join(root, 'downloads', 'linked.bin'));
+  assert.equal(digest(await fs.readFile(d.path)), digest(data));
+  assert.deepEqual(await fs.readdir(path.join(root, 'downloads')), ['linked.bin']);
+});
+
+test('a torrent served without a .torrent name is caught by its content type', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'awesome-torrent-mime-'));
+  const data = randomBytes(160 * 1024);
+  const seeder = new WebTorrent({ dht: false, tracker: false, lsd: false });
+  const seeded = await new Promise((resolve, reject) => {
+    try { seeder.seed(data, { name: 'served.iso' }, resolve); } catch (error) { reject(error); }
+  });
+  const engine = await engineForLocalSwarm(t, root, seeder);
+  const url = await serveTorrentFile(t, root, seeded.torrentFile, '/get/12345', 'application/x-bittorrent');
+
+  const [id] = await engine.add({ url });
+  const d = engine.downloads.find(item => item.id === id);
+  await until(() => ['complete', 'error'].includes(d.status), 30000);
+  assert.equal(d.status, 'complete', d.error);
+  assert.equal(d.kind, 'torrent');
+  assert.equal(d.path, path.join(root, 'downloads', 'served.iso'));
+  assert.equal(digest(await fs.readFile(d.path)), digest(data));
+});
+
+test('a .torrent address that is not a torrent still downloads as a file', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'awesome-torrent-fallback-'));
+  const data = randomBytes(64 * 1024);
+  const engine = await new DownloadEngine({
+    dataDirectory: path.join(root, 'state'), downloadDirectory: path.join(root, 'downloads'), tickMs: 20
+  }).init();
+  t.after(async () => { await engine.close(); await fs.rm(root, { recursive: true, force: true }); });
+  const url = await serveTorrentFile(t, root, data, '/broken.torrent', 'application/octet-stream');
+
+  const [id] = await engine.add({ url });
+  const d = engine.downloads.find(item => item.id === id);
+  await until(() => ['complete', 'error'].includes(d.status), 30000);
+  assert.equal(d.status, 'complete', d.error);
+  assert.notEqual(d.kind, 'torrent');
+  assert.equal(d.path, path.join(root, 'downloads', 'broken.torrent'));
+  assert.equal(digest(await fs.readFile(d.path)), digest(data));
 });
