@@ -223,9 +223,9 @@ test('a multi-file torrent keeps one folder and writes every file with exact byt
     assert.equal((await fs.stat(saved)).size, bytes.length);
     assert.equal(digest(await fs.readFile(saved)), digest(bytes));
   }
-  // The reported path is the first file, inside that folder.
-  assert.ok(d.path.startsWith(folder + path.sep), `${d.path} must live inside ${folder}`);
-  assert.equal(digest(await fs.readFile(d.path)), digest(expected.get('alpha.bin')));
+  // A multi-file torrent reports the folder holding every file, not its first file.
+  assert.equal(d.path, folder);
+  assert.equal((await fs.stat(d.path)).isDirectory(), true);
 });
 
 test('torrent adds validate their source and dedupe an active transfer', async t => {

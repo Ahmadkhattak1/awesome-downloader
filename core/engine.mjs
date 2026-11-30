@@ -471,9 +471,10 @@ export class DownloadEngine extends EventEmitter {
     });
     d.total = result.length || d.total;
     d.downloaded = d.total; d.speed = 0; d.connections = 0; d.progress = 1;
-    // Single-file torrents land at <dir>/<file>; multi-file ones keep their folder.
+    // Single-file torrents report <dir>/<file>; a multi-file torrent reports its folder,
+    // so Open and Show in folder act on everything that was saved.
     const first = result.files[0];
-    d.path = first ? path.join(d.directory, first.path) : d.directory;
+    d.path = first ? path.join(d.directory, result.files.length > 1 ? result.name : first.path) : d.directory;
     await this.persist();
     d.status = 'complete';
     this.changed();
