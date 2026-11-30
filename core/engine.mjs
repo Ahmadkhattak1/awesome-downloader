@@ -130,11 +130,11 @@ export class DownloadEngine extends EventEmitter {
       const candidate = torrentSource(value);
       if (candidate) torrents.push(candidate); else web.push(validUrl(value));
     }
-    const inlineTorrent = value => {
-      if (typeof value !== 'string' || /^magnet:\?/i.test(value.trim()) || /^data:/i.test(value.trim())) return torrentSource(value);
-      // A bare payload is the base64 .torrent body an MDXP client sends.
-      return torrentSource(Buffer.from(value.trim(), 'base64'));
-    };
+    // A bare payload is the base64 .torrent body an MDXP-style client sends;
+    // magnets and data URLs are recognized directly by torrentSource.
+    const inlineTorrent = value => typeof value === 'string' && !/^(?:magnet:\?|data:)/i.test(value.trim())
+      ? torrentSource(Buffer.from(value.trim(), 'base64'))
+      : torrentSource(value);
     if (magnet !== undefined) torrents.push(inlineTorrent(magnet));
     if (torrent !== undefined) torrents.push(inlineTorrent(torrent));
     if (torrents.some(item => !item)) throw new Error('That torrent source is not valid.');
@@ -170,16 +170,17 @@ export class DownloadEngine extends EventEmitter {
         directory: directory || this.settings.categoryDirectories[selectedCategory] || this.settings.defaultDirectory, createdAt: new Date().toISOString(), segments: [], validator: null,
         headers: cleanHeaders({ ...headers, ...(referer ? { referer } : {}) }) };
     });
-    added.push(...torrents.map(t => ({
-      id: randomUUID(), url: t.magnet, magnet: t.magnet, infoHash: t.infoHash, kind: 'torrent', torrentName: t.name,
-      filename: safeFilename(filename || t.name), explicitFilename: Boolean(filename),
-      category: category || categoryFor(safeFilename(t.name)), explicitCategory: Boolean(category), description: description || '',
-      status: queueOnly || reviewOnly ? 'paused' : when && when > Date.now() ? 'scheduled' : 'queued', needsReview: reviewOnly,
-      scheduledAt: when ? new Date(when).toISOString() : null,
-      downloaded: 0, total: t.length, speed: 0, connections: 0, progress: 0, error: null, path: null,
-      directory: directory || this.settings.categoryDirectories[categoryFor(safeFilename(t.name))] || this.settings.defaultDirectory,
-      createdAt: new Date().toISOString(), segments: [], validator: null, headers: cleanHeaders({})
-    })));
+    added.push(...torrents.map(t => {
+      const name = safeFilename(filename || t.name), selectedCategory = category || categoryFor(name);
+      return { id: randomUUID(), url: t.magnet, magnet: t.magnet, infoHash: t.infoHash, kind: 'torrent', torrentName: t.name,
+        filename: name, explicitFilename: Boolean(filename),
+        category: selectedCategory, explicitCategory: Boolean(category), description: description || '',
+        status: queueOnly || reviewOnly ? 'paused' : when && when > Date.now() ? 'scheduled' : 'queued', needsReview: reviewOnly,
+        scheduledAt: when ? new Date(when).toISOString() : null,
+        downloaded: 0, total: t.length, speed: 0, connections: 0, progress: 0, error: null, path: null,
+        directory: directory || this.settings.categoryDirectories[selectedCategory] || this.settings.defaultDirectory,
+        createdAt: new Date().toISOString(), segments: [], validator: null, headers: cleanHeaders({}) };
+    }));
     this.downloads.push(...added);
     await this.persist();
     this.changed(); this.tick();

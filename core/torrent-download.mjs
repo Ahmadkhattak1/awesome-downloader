@@ -7,13 +7,14 @@ let loadingClient = null;
 async function clientFor(provided) {
   if (provided) return provided;
   if (sharedClient) return sharedClient;
+  // Concurrent first-time downloads share one import; a failed load is not cached.
   loadingClient ||= (async () => {
     const { default: WebTorrent } = await import('webtorrent');
     const client = new WebTorrent({ dht: true, tracker: true, lsd: true });
     // Engine failures are surfaced per torrent; a swarm warning must not crash the app.
     client.on('error', () => {});
     return client;
-  })();
+  })().catch(error => { loadingClient = null; throw error; });
   sharedClient = await loadingClient;
   loadingClient = null;
   return sharedClient;
