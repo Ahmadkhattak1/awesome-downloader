@@ -77,6 +77,25 @@ if (process.argv.includes('--native-host')) {
       catch (error) { dialog.showErrorBox('Browser connection unavailable', error.message); }
       const root = path.join(__dirname, '..');
       const appIconPath = path.join(root, 'assets', 'app-icon.png');
+      const rendererPage = path.join(root, 'renderer', 'index.html');
+      // Every window loads the same sandboxed renderer and may never navigate or open popups.
+      const createWindow = options => {
+        const created = new BrowserWindow({ icon: appIconPath, backgroundColor: '#f0f0f0', autoHideMenuBar: true, ...options,
+          webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+        created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        created.webContents.on('will-navigate', event => event.preventDefault());
+        return created;
+      };
+      // Focuses the open dialog window, or creates, loads and shows a new one.
+      const openDialogWindow = async (current, remember, options, query) => {
+        if (current && !current.isDestroyed()) { showProgress(current); return; }
+        const created = createWindow({ show: false, ...options });
+        created.setMenu(null);
+        remember(created);
+        created.on('closed', () => remember(null));
+        await created.loadFile(rendererPage, { query });
+        showProgress(created);
+      };
       let integrationRoot = root;
       if (app.isPackaged) {
         const fs = require('node:fs/promises');
@@ -100,7 +119,7 @@ if (process.argv.includes('--native-host')) {
         await fs.writeFile(path.join(integrationRoot, 'integration', 'native-host.cmd'), `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${app.getPath('exe').replaceAll('%', '%%')}" "%~dp0native-host.cjs"\r\n`);
       }
       const browserSetup = require('./browser-setup.cjs');
-      let connectedBrowsers = [], browsers = [], connectionError = '';
+      let connectedBrowsers = [], browsers = [], connectionError = '', browserScanComplete = false;
       await require('./browser-registration.cjs').prepareNativeHost(integrationRoot, appExecutable());
       // Keep the browser intent in the launch configuration as well as the
       // connector. This lets an upgraded desktop repair an older connector
@@ -133,59 +152,37 @@ if (process.argv.includes('--native-host')) {
           connectionError = '';
         }
         catch (error) { connectionError = error.message; }
+        browserScanComplete = true;
       };
-      await connectBrowsers();
-      const browserScan = setInterval(async () => {
-        await connectBrowsers();
+      const sendBrowserStatus = () => {
         const data = snapshot();
         if (window && !window.isDestroyed()) window.webContents.send('downloader:change', data);
         if (integrationWindow && !integrationWindow.isDestroyed()) integrationWindow.webContents.send('downloader:change', data);
+      };
+      // The scan queries the registry and icons for every browser. Run it in the
+      // background so the window does not wait for it, then publish the result.
+      connectBrowsers().then(sendBrowserStatus);
+      const browserScan = setInterval(async () => {
+        await connectBrowsers();
+        sendBrowserStatus();
       }, 15000);
       browserScan.unref();
       const integration = async () => { await connectBrowsers(); return integrationInfo(); };
-      const integrationInfo = () => ({ port: bridge?.port || null, connectedBrowsers, browsers, connectionError, extensionPath: path.join(integrationRoot, 'extension'), integrationPath: path.join(integrationRoot, 'integration'), packaged: app.isPackaged, executable: app.getPath('exe') });
+      const integrationInfo = () => ({ port: bridge?.port || null, connectedBrowsers, browsers, connectionError, browserScanComplete, extensionPath: path.join(integrationRoot, 'extension'), integrationPath: path.join(integrationRoot, 'integration'), packaged: app.isPackaged, executable: app.getPath('exe') });
       const snapshot = () => ({ ...engine.snapshot(), integration: integrationInfo(), fileIcons: fileIcons.snapshot() });
       const shutdownServices = () => shutdownPromise ||= Promise.resolve().then(() => bridge?.close()).then(() => engine?.close());
       const openIntegrationWindow = async () => {
-        if (integrationWindow && !integrationWindow.isDestroyed()) { showProgress(integrationWindow); return; }
-        integrationWindow = new BrowserWindow({show:false,width:700,height:620,minWidth:620,minHeight:480,title:'Browser integration',icon:appIconPath,backgroundColor:'#f0f0f0',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
-        integrationWindow.setMenu(null);
-        integrationWindow.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-        integrationWindow.webContents.on('will-navigate',event=>event.preventDefault());
-        integrationWindow.on('closed',()=>{integrationWindow=null;});
-        await integrationWindow.loadFile(path.join(root,'renderer','index.html'),{query:{integration:'1'}});
-        showProgress(integrationWindow);
+        await openDialogWindow(integrationWindow, created => { integrationWindow = created; }, {width:700,height:620,minWidth:620,minHeight:480,title:'Browser integration'}, {integration:'1'});
       };
       const openOptionsWindow = async () => {
-        if (optionsWindow && !optionsWindow.isDestroyed()) { showProgress(optionsWindow); return; }
-        optionsWindow = new BrowserWindow({show:false,width:540,height:650,minWidth:500,minHeight:500,title:'Options',icon:appIconPath,backgroundColor:'#f0f0f0',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
-        optionsWindow.setMenu(null);
-        optionsWindow.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-        optionsWindow.webContents.on('will-navigate',event=>event.preventDefault());
-        optionsWindow.on('closed',()=>{optionsWindow=null;});
-        await optionsWindow.loadFile(path.join(root,'renderer','index.html'),{query:{options:'1'}});
-        showProgress(optionsWindow);
+        await openDialogWindow(optionsWindow, created => { optionsWindow = created; }, {width:540,height:650,minWidth:500,minHeight:500,title:'Options'}, {options:'1'});
       };
       const openAddWindow = async ({ paste = false, scheduled = '' } = {}) => {
         if (schedulerWindow && !schedulerWindow.isDestroyed()) schedulerWindow.close();
-        if (addWindow && !addWindow.isDestroyed()) { showProgress(addWindow); return; }
-        addWindow = new BrowserWindow({show:false,width:565,height:430,minWidth:520,minHeight:390,title:'Download File Info',icon:appIconPath,backgroundColor:'#f0f0f0',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
-        addWindow.setMenu(null);
-        addWindow.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-        addWindow.webContents.on('will-navigate',event=>event.preventDefault());
-        addWindow.on('closed',()=>{addWindow=null;});
-        await addWindow.loadFile(path.join(root,'renderer','index.html'),{query:{add:'1',paste:paste?'1':'0',...(scheduled?{scheduled}: {})}});
-        showProgress(addWindow);
+        await openDialogWindow(addWindow, created => { addWindow = created; }, {width:565,height:430,minWidth:520,minHeight:390,title:'Download File Info'}, {add:'1',paste:paste?'1':'0',...(scheduled?{scheduled}: {})});
       };
       const openSchedulerWindow = async () => {
-        if (schedulerWindow && !schedulerWindow.isDestroyed()) { showProgress(schedulerWindow); return; }
-        schedulerWindow = new BrowserWindow({show:false,width:550,height:430,minWidth:500,minHeight:360,title:'Scheduler',icon:appIconPath,backgroundColor:'#f0f0f0',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
-        schedulerWindow.setMenu(null);
-        schedulerWindow.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-        schedulerWindow.webContents.on('will-navigate',event=>event.preventDefault());
-        schedulerWindow.on('closed',()=>{schedulerWindow=null;});
-        await schedulerWindow.loadFile(path.join(root,'renderer','index.html'),{query:{scheduler:'1'}});
-        showProgress(schedulerWindow);
+        await openDialogWindow(schedulerWindow, created => { schedulerWindow = created; }, {width:550,height:430,minWidth:500,minHeight:360,title:'Scheduler'}, {scheduler:'1'});
       };
       const handlers = {
         snapshot,
@@ -197,7 +194,7 @@ if (process.argv.includes('--native-host')) {
             showProgress(existing);return;
           }
           const reviewWindow=d.needsReview===true;
-          const progress=new BrowserWindow({width:565,height:reviewWindow?365:485,minWidth:540,minHeight:reviewWindow?330:440,title:d.filename,icon:appIconPath,backgroundColor:'#f0f0f0',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+          const progress=createWindow({width:565,height:reviewWindow?365:485,minWidth:540,minHeight:reviewWindow?330:440,title:d.filename});
           progress.setMenu(null);progressWindows.set(id,progress);progressWindowSizes.set(progress,{expanded:{width:565,height:485}});
           if(d.status==='complete'){progress.setMinimumSize(470,270);progress.setSize(480,280);progress.setTitle('Download complete');}
           progress.on('close',async event=>{
@@ -228,9 +225,7 @@ if (process.argv.includes('--native-host')) {
             }finally{progressClosePrompts.delete(progress);}
           });
           progress.on('closed',()=>progressWindows.delete(id));
-          progress.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-          progress.webContents.on('will-navigate',event=>event.preventDefault());
-          await progress.loadFile(path.join(root,'renderer','index.html'),{query:{progress:id}});
+          await progress.loadFile(rendererPage,{query:{progress:id}});
           showProgress(progress);
         },
         add: data => engine.add(data),
@@ -296,12 +291,9 @@ if (process.argv.includes('--native-host')) {
       });
       ipcMain.handle('downloader:closeProgress',event=>{if(integrationWindow&&!integrationWindow.isDestroyed()&&event.senderFrame===integrationWindow.webContents.mainFrame){integrationWindow.close();return;}if(optionsWindow&&!optionsWindow.isDestroyed()&&event.senderFrame===optionsWindow.webContents.mainFrame){optionsWindow.close();return;}if(addWindow&&!addWindow.isDestroyed()&&event.senderFrame===addWindow.webContents.mainFrame){addWindow.close();return;}if(schedulerWindow&&!schedulerWindow.isDestroyed()&&event.senderFrame===schedulerWindow.webContents.mainFrame){schedulerWindow.close();return;}for(const progress of progressWindows.values())if(event.senderFrame===progress.webContents.mainFrame){progress.close();break;}});
       ipcMain.handle('downloader:resizeProgress',(event,{expanded}={})=>{for(const progress of progressWindows.values())if(event.senderFrame===progress.webContents.mainFrame){const remembered=progressWindowSizes.get(progress)||{expanded:{width:565,height:485}},[width,height]=progress.getSize();if(expanded){progress.setMinimumSize(540,440);progress.setSize(Math.max(540,remembered.expanded.width),Math.max(440,remembered.expanded.height),true);}else{if(height>360)remembered.expanded={width,height};progressWindowSizes.set(progress,remembered);progress.setMinimumSize(540,325);progress.setSize(Math.max(540,width),340,true);}return;}});
-      window = new BrowserWindow({ show: !browserSetupRequested && !process.argv.includes('--browser-download') && !process.argv.includes('--background'), width: 805, height: 465, minWidth: 760, minHeight: 450,
-        title: 'Awesome Downloader', icon: appIconPath, backgroundColor: '#f0f0f0', autoHideMenuBar: false,
-        webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
-      window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-      window.webContents.on('will-navigate', event => event.preventDefault());
-      await window.loadFile(path.join(root, 'renderer', 'index.html'));
+      window = createWindow({ show: !browserSetupRequested && !process.argv.includes('--browser-download') && !process.argv.includes('--background'), width: 805, height: 465, minWidth: 760, minHeight: 450,
+        title: 'Awesome Downloader', autoHideMenuBar: false });
+      await window.loadFile(rendererPage);
       desktopReady();
       const command = name => () => window.webContents.send('downloader:command', name);
       const dismissBrowserIntegration = () => { if (integrationWindow && !integrationWindow.isDestroyed()) integrationWindow.close(); };

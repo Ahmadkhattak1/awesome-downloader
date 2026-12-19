@@ -53,6 +53,11 @@
       "package.json"
     ],
     "asar": true,
+    "electronLanguages": [
+      "en",
+      "en-US"
+    ],
+    "compression": "maximum",
     "extraResources": [
       {
         "from": "node_modules/ffmpeg-static/LICENSE",
