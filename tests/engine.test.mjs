@@ -529,6 +529,10 @@ test('connection-limited hosts restart once and remember one connection for that
     const interval = setInterval(() => {
       if (offset > end) { clearInterval(interval); res.end(); return; }
       const until = Math.min(end + 1, offset + 16384);
+      // Free the slot before the last bytes go out. With Content-Length the
+      // client finishes as soon as it reads them, which can be before the
+      // server sees 'close'; releasing later made the restart race this count.
+      if (until > end) release();
       res.write(f.data.subarray(offset, until));
       offset = until;
     }, 5);
@@ -719,7 +723,7 @@ test('a failed one-connection restart surfaces the HTTP error without publishing
   const d = f.engine.downloads[0];
   await until(() => d.status === 'error');
   assert.match(d.error, /HTTP 403/);
-  assert.equal(fullRangeAttempts, 1);
+  assert.equal(fullRangeAttempts, 2, "one pause-and-retry, then the error is surfaced");
   assert.equal(d.path, null);
   const outputs = await fs.readdir(path.join(f.root, 'downloads')).catch(error => error.code === 'ENOENT' ? [] : Promise.reject(error));
   assert.deepEqual(outputs, []);
@@ -1161,4 +1165,26 @@ test('paired tracks mux real media from a range-only server', async t => {
   assert.equal(d.segments[1].downloaded, audio.length);
   // The muxed output must decode: an empty video part used to fail this step.
   await execFileAsync(ffmpegPath, ['-nostdin', '-v', 'error', '-i', d.path, '-f', 'null', '-']);
+});
+
+test('a single-connection restart waits out lingering capacity rejections instead of failing', async t => {
+  let fullRangeRequests = 0;
+  const f = await fixture(t, { intercept: (req, res) => {
+    if (req.method !== 'GET' || !req.headers.range) return false;
+    const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range).map(Number);
+    const full = start === 0 && end === f.data.length - 1;
+    // Excess parallel ranges are refused, and so is the first single-range
+    // restart, as a server does while aborted connections still count.
+    if ((!full && start > 0) || (full && ++fullRangeRequests === 1)) { res.writeHead(403); res.end(); return true; }
+    res.writeHead(206, { 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${f.data.length}`, 'content-length': end - start + 1 });
+    res.end(f.data.subarray(start, end + 1));
+    return true;
+  } });
+  const [id] = await f.engine.add({ url: `${f.url}/file.bin` });
+  const d = f.engine.downloads.find(x => x.id === id);
+  await until(() => ['complete', 'error'].includes(d.status));
+  assert.equal(d.status, 'complete', d.error);
+  assert.equal(fullRangeRequests, 2);
+  assert.equal(d.connections, 1);
+  assert.equal(digest(await fs.readFile(d.path)), digest(f.data));
 });

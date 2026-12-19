@@ -349,7 +349,19 @@ export class DownloadEngine extends EventEmitter {
     d.connections = 1;
     await this.persist();
     this.changed();
-    const result = await this.transfer(d, info, segment, path.join(dir, '0.part'), headers, signal, undefined, true);
+    let result;
+    // The server just rejected excess parallel connections. The aborted ones
+    // can still count against its limit for a moment, so a capacity rejection
+    // of this single connection is retried once after a short pause, keeping data.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        result = await this.transfer(d, info, segment, path.join(dir, '0.part'), headers, signal, undefined, true);
+        break;
+      } catch (error) {
+        if (signal.aborted || !connectionLimitFailure(error) || attempt >= 1) throw error;
+        await delay(error.retryDelay ?? 750, undefined, { signal });
+      }
+    }
     if (result?.fallbackResponse || result?.retryWithoutRange) {
       await this.downloadUnranged(d, dir, headers, signal, result.fallbackResponse, d.url);
     }

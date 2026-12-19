@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Awesome Downloader Integration",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Send links and detected direct video downloads to Awesome Downloader for Windows.",
   "permissions": ["nativeMessaging", "storage", "contextMenus", "webRequest"],
   "host_permissions": ["http://*/*", "https://*/*"],
@@ -11,5 +11,6 @@
   "content_scripts": [
     {"matches":["https://www.youtube.com/*","https://youtube.com/*","https://m.youtube.com/*"],"js":["youtube-media.js","youtube-page.js"],"world":"MAIN","run_at":"document_start"},
     {"matches":["https://www.youtube.com/*","https://youtube.com/*","https://m.youtube.com/*"],"js":["youtube-relay.js"],"run_at":"document_start"},
+    {"matches": ["http://*/*", "https://*/*"], "js": ["click-guard.js"], "all_frames": true, "run_at": "document_start"},
     {"matches": ["http://*/*", "https://*/*"], "js": ["media-choices.js", "menu-behavior.js", "content.js"], "all_frames": true, "run_at": "document_idle"}]
 }

@@ -1,5 +1,5 @@
 /* Downloads require extension UI messages; page player metadata is bounded and sanitized. */
-if(typeof importScripts==='function') importScripts('hls.js','youtube-media.js');
+if(typeof importScripts==='function') importScripts('hls.js','youtube-media.js','fbcdn.js');
 const api = globalThis.browser || chrome;
 const HOST = 'com.awesome.downloader';
 const CACHE_KEY = 'mediaByTab';
@@ -47,7 +47,8 @@ function rememberRequest(details) {
     const name=h.name.toLowerCase();
     if(['cookie','authorization','user-agent','referer','origin'].includes(name)&&typeof h.value==='string'&&h.value.length<=16384&&!/[\r\n]/.test(h.value))headers[name]=h.value;
   }
-  tab.set(details.url,headers);if(tab.size>100)tab.delete(tab.keys().next().value);
+  // Sliced Instagram/Facebook requests are offered as their whole-track URL.
+  tab.set(globalThis.fbcdnTrack?.(details.url)?.url||details.url,headers);if(tab.size>100)tab.delete(tab.keys().next().value);
 }
 // Chromium (which now also defines `browser`) withholds Cookie and Referer unless extraHeaders is requested; Firefox has no such option.
 api.webRequest.onBeforeSendHeaders?.addListener(rememberRequest,{urls:['http://*/*','https://*/*']},['requestHeaders',...(api.webRequest.OnBeforeSendHeadersOptions?.EXTRA_HEADERS?['extraHeaders']:[])]);
@@ -124,13 +125,18 @@ async function remember(tabId, items) {
   if (tabId < 0) return;
   await updateCache(map => {
     const prior = map[tabId] || [];
-    for (const item of items.slice(0, 100)) {
-      const url = httpUrl(item.url);
+    for (let item of items.slice(0, 100)) {
+      const track=globalThis.fbcdnTrack?.(item.url);
+      const url = httpUrl(track?.url||item.url);
       if (!url || isFragment(url)) continue;
+      if (track) item={...item,format:item.format||'MP4',quality:item.quality||track.quality,bitrate:item.bitrate||track.bitrate,trackKind:track.kind,assetId:track.assetId,duration:track.duration};
       const value={url, mime: String(item.mime || '').slice(0, 100), title: String(item.title || '').slice(0, 180), quality:String(item.quality||'').slice(0,40),bitrate:Number(item.bitrate)||0,format:String(item.format||'').slice(0,20),separateAudio:!!item.separateAudio,reason:String(item.reason||'').slice(0,180),unsupported: unsupported(url, item.mime)||!!item.unsupported};
       value.audioUrl=httpUrl(item.audioUrl)||undefined;
       value.codecs=String(item.codecs||'').slice(0,200);
       value.masterUrl=httpUrl(item.masterUrl)||undefined;
+      if(item.trackKind)value.trackKind=item.trackKind==='audio'?'audio':'video';
+      if(item.assetId)value.assetId=String(item.assetId).slice(0,40);
+      if(Number(item.duration)>0)value.duration=Number(item.duration);
       const existing=prior.findIndex(v=>v.url===url);
       if(existing>=0){const previous=prior[existing];if(previous.format==='HLS'&&!item.format){if(value.title)previous.title=value.title;continue;}prior[existing]={...previous,...value,audioUrl:value.audioUrl||previous.audioUrl,codecs:value.codecs||previous.codecs,masterUrl:value.masterUrl||previous.masterUrl,title:value.title||previous.title,quality:value.quality||previous.quality,bitrate:value.bitrate||previous.bitrate,format:value.format||previous.format,separateAudio:value.separateAudio||previous.separateAudio,unsupported:value.unsupported||previous.unsupported,reason:value.reason||previous.reason};continue;}
       prior.push(value);
