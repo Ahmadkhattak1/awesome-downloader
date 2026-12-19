@@ -290,6 +290,15 @@ if (process.argv.includes('--native-host')) {
         return handler(data, BrowserWindow.fromWebContents(event.sender));
       });
       ipcMain.handle('downloader:closeProgress',event=>{if(integrationWindow&&!integrationWindow.isDestroyed()&&event.senderFrame===integrationWindow.webContents.mainFrame){integrationWindow.close();return;}if(optionsWindow&&!optionsWindow.isDestroyed()&&event.senderFrame===optionsWindow.webContents.mainFrame){optionsWindow.close();return;}if(addWindow&&!addWindow.isDestroyed()&&event.senderFrame===addWindow.webContents.mainFrame){addWindow.close();return;}if(schedulerWindow&&!schedulerWindow.isDestroyed()&&event.senderFrame===schedulerWindow.webContents.mainFrame){schedulerWindow.close();return;}for(const progress of progressWindows.values())if(event.senderFrame===progress.webContents.mainFrame){progress.close();break;}});
+      // Sizes a confirmation window to its content so it has no empty space below the buttons.
+      ipcMain.handle('downloader:fitProgress',(event,{height}={})=>{
+        const progress=[...progressWindows.values()].find(item=>!item.isDestroyed()&&event.senderFrame===item.webContents.mainFrame);
+        if(!progress||!Number.isFinite(height))return;
+        const [width,outerHeight]=progress.getSize(),frame=outerHeight-progress.getContentSize()[1];
+        const target=Math.round(Math.min(900,Math.max(200,height))+frame);
+        if(target===outerHeight)return;
+        progress.setMinimumSize(540,target);progress.setSize(width,target);
+      });
       ipcMain.handle('downloader:resizeProgress',(event,{expanded}={})=>{for(const progress of progressWindows.values())if(event.senderFrame===progress.webContents.mainFrame){const remembered=progressWindowSizes.get(progress)||{expanded:{width:565,height:485}},[width,height]=progress.getSize();if(expanded){progress.setMinimumSize(540,440);progress.setSize(Math.max(540,remembered.expanded.width),Math.max(440,remembered.expanded.height),true);}else{if(height>360)remembered.expanded={width,height};progressWindowSizes.set(progress,remembered);progress.setMinimumSize(540,325);progress.setSize(Math.max(540,width),340,true);}return;}});
       window = createWindow({ show: !browserSetupRequested && !process.argv.includes('--browser-download') && !process.argv.includes('--background'), width: 805, height: 465, minWidth: 760, minHeight: 450,
         title: 'Awesome Downloader', autoHideMenuBar: false });
