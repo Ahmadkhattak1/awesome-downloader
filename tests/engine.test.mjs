@@ -539,7 +539,7 @@ test('connection-limited hosts restart once and remember one connection for that
   const [firstId] = await f.engine.add({ url: `${f.url}/file.bin` });
   const first = f.engine.downloads.find(d => d.id === firstId);
   await until(() => ['complete', 'error'].includes(first.status));
-  assert.equal(first.status, 'complete', first.error);
+  assert.equal(first.status, 'complete', `${first.error}; rejected=${rejected} fullRangeRestarts=${fullRangeRestarts} ranges=${JSON.stringify(rangesByPath.get('/file.bin'))} segments=${JSON.stringify(first.segments)}`);
   assert.ok(rejected > 0, 'fixture must reject excess parallel connections');
   assert.equal(fullRangeRestarts, 1);
   assert.equal(first.connections, 1);
