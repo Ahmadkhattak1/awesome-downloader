@@ -3,6 +3,7 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {promises as fs} from 'node:fs';
 import ffmpeg from 'ffmpeg-static';
+import { ffmpegEnvironment } from './mux.mjs';
 
 export function youtubeUrl(value) {
   try {
@@ -48,7 +49,7 @@ export function youtubeError(raw) {
 }
 function run(args,{signal,onLine,timeout=120000}={}) {
   return new Promise((resolve,reject)=>{
-    const env={...process.env};if(process.versions.electron)env.ELECTRON_RUN_AS_NODE='1';
+    const env=ffmpegEnvironment({...process.env});if(process.versions.electron)env.ELECTRON_RUN_AS_NODE='1';
     const child=spawn(executable(),['--ignore-config','--no-playlist','--no-colors','--js-runtimes','node:'+process.execPath,...args],{windowsHide:true,env,signal,stdio:['ignore','pipe','pipe']});
     let output='',error='',pending='',overflow=false;
     const timer=timeout?setTimeout(()=>{error='YouTube request timed out.';child.kill();},timeout):null;
