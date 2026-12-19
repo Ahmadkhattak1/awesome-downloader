@@ -529,6 +529,10 @@ test('connection-limited hosts restart once and remember one connection for that
     const interval = setInterval(() => {
       if (offset > end) { clearInterval(interval); res.end(); return; }
       const until = Math.min(end + 1, offset + 16384);
+      // Free the slot before the last bytes go out. With Content-Length the
+      // client finishes as soon as it reads them, which can be before the
+      // server sees 'close'; releasing later made the restart race this count.
+      if (until > end) release();
       res.write(f.data.subarray(offset, until));
       offset = until;
     }, 5);

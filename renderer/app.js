@@ -100,7 +100,7 @@ function showBrowserDetail(name) {
     `Click Open ${browser.name}.`,
     `Enter ${browser.extensionPage} in ${browser.name}'s address bar.`,
     'Turn on Developer mode on the Extensions page.',
-    'Choose Load unpacked. In the Windows folder picker, paste the extension folder path shown below into the address bar.',
+    'Choose Load unpacked, then paste the extension folder path shown below into the folder picker (Windows: the address bar; macOS: press Cmd+Shift+G first; Linux: press Ctrl+L first).',
     'Select the extension folder itself, then return here and click Refresh.',
     'Reload your video page. The Download this video button should appear when playable media is detected.'
   ];

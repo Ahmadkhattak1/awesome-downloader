@@ -1,7 +1,7 @@
 # Awesome Downloader
 
-A Windows download manager with a compact desktop interface and browser video
-buttons. Original open-source implementation; not affiliated with Internet
+A download manager for Windows, macOS and Linux with a compact desktop interface
+and browser video buttons. Original open-source implementation; not affiliated with Internet
 Download Manager and not a complete feature-for-feature replacement.
 
 **Early preview:** Private/sign-in-required, DRM and live media are unsupported. Please report bugs
@@ -9,15 +9,19 @@ without sharing session tokens or signed media links.
 
 ## Just want to use it?
 
-Download **Awesome-Downloader-Setup.exe** from the project's
-[Windows preview release](https://github.com/Ahmadkhattak1/awesome-downloader/releases/tag/v0.1.0-preview.4),
-then see the [installation and usage guide](docs/INSTALL.md). It is a normal
-Windows installer with Start-menu and
-desktop shortcuts. No GitHub account, Node.js, or developer tools are needed for
-the desktop app.
+Open the [latest release](https://github.com/Ahmadkhattak1/awesome-downloader/releases/latest)
+and download the file for your computer:
 
-The installer is currently an unsigned preview. Browser video buttons require
-one manual "Load unpacked" setup; browser-store listings are not available.
+- **Windows:** `Awesome-Downloader-Setup.exe`
+- **macOS:** the `.dmg` ending in `mac-arm64` (Apple Silicon) or `mac-x64` (Intel)
+- **Linux:** the `.AppImage`, or the `.deb` for Debian/Ubuntu
+
+Then see the [installation and usage guide](docs/INSTALL.md). No GitHub account,
+Node.js, or developer tools are needed for the desktop app.
+
+The builds are unsigned previews, so Windows and macOS warn on first launch (the
+guide shows how to continue). Browser video buttons require one manual "Load
+unpacked" setup; browser-store listings are not available everywhere.
 
 ## Features
 
@@ -35,19 +39,23 @@ selection does not invoke it. Firefox YouTube capture has not reached parity.
 
 ## Develop
 
-On Windows x64 with Node.js 22+:
+On Windows, macOS or Linux with Node.js 22+:
 
-```powershell
+```sh
 npm ci
 npm test
 npm start
 ```
 
-`npm run package` builds the unpacked application. `npm run dist` builds a local
-NSIS installer, without publishing. `npm run dist:portable` builds a portable
-executable. See [release requirements](docs/RELEASING.md) before distributing
-either. Current builds are unsigned. Version 0.1.1 and later can check GitHub
-Releases for updates and always ask before downloading or restarting.
+`npm run dist` builds the Windows NSIS installer, `npm run dist:mac` builds macOS
+`.dmg` and `.zip` files for Intel and Apple Silicon (run it on a Mac), and
+`npm run dist:linux` builds a Linux AppImage and `.deb`. None of them publish.
+See [release requirements](docs/RELEASING.md) before distributing any build.
+Pushing a tag such as `v0.2.0` that matches `package.json` runs the Release
+workflow, which builds all three platforms and publishes one GitHub release.
+Current builds are unsigned. Version 0.1.1 and later can check GitHub Releases
+for updates and always ask before downloading or restarting; macOS builds open
+the release page instead of updating in place.
 
 The optional legacy extractor is described in [THIRD-PARTY.md](THIRD-PARTY.md).
 Do not commit its executable. `npm ci` installs the locked media dependencies.

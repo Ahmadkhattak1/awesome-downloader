@@ -2,21 +2,54 @@
 
 ## Download
 
-Windows 10/11, 64-bit Intel/AMD PCs are the intended target. Native ARM builds
-are not provided. YouTube speed and compatibility vary.
-
 Open the project's [latest release](https://github.com/Ahmadkhattak1/awesome-downloader/releases/latest)
-and download **Awesome-Downloader-Setup.exe** from Assets. You do not need a GitHub
-account, Git, Node.js, or a terminal to install the application. Do not download
-the automatically generated "Source code" archives to install it.
+and pick the file for your computer from **Assets**. You do not need a GitHub
+account, Git, Node.js, or a terminal. Do not download the automatically
+generated "Source code" archives to install it.
 
-The installer is currently unsigned. Windows may show an unknown-publisher
-warning. Do not disable antivirus or other security protections; check the source
-of your download and the release's SHA-256 checksum before deciding to run it.
+| Computer | File |
+| --- | --- |
+| Windows 10/11 (64-bit) | `Awesome-Downloader-Setup.exe` |
+| Mac with Apple Silicon (M1 or later) | `Awesome-Downloader-<version>-mac-arm64.dmg` |
+| Mac with an Intel processor | `Awesome-Downloader-<version>-mac-x64.dmg` |
+| Linux (any 64-bit distribution) | `Awesome-Downloader-<version>-linux-x86_64.AppImage` |
+| Debian, Ubuntu, Linux Mint | `Awesome-Downloader-<version>-linux-amd64.deb` |
+
+Each release also lists SHA-256 checksums (`SHA256SUMS-*.txt`). The builds are
+not yet signed by a paid publisher certificate, so your system may warn you the
+first time. Do not disable antivirus or other security protections; check the
+source of your download and its checksum before deciding to run it.
+
+### Windows
 
 Run the installer and follow the wizard. Launch **Awesome Downloader** from the
 Start menu. Keep the app installed at its chosen location so browser integration
-can find it.
+can find it. Windows may show an unknown-publisher warning.
+
+### macOS
+
+Open the `.dmg` and drag **Awesome Downloader** to **Applications**. The first
+time you open it, macOS says it cannot verify the developer. Click **Done**, open
+**System Settings > Privacy & Security**, scroll down and click **Open Anyway**
+next to Awesome Downloader, then confirm. You only need to do this once.
+
+### Linux
+
+**AppImage:** make the file executable (right-click > Properties > Allow
+executing, or `chmod +x Awesome-Downloader-*.AppImage`) and run it. Keep it in a
+fixed place such as `~/Applications`, because the browser connector points to
+it. On Ubuntu 22.04 and later, install `libfuse2` first if it does not start
+(`sudo apt install libfuse2`, or `libfuse2t64` on Ubuntu 24.04).
+
+**Debian/Ubuntu:** open the `.deb` with your software installer, or run
+`sudo apt install ./Awesome-Downloader-*.deb`. Launch it from your app menu.
+
+On macOS and Linux, the extension is set up the same way as described below for
+Chrome, Edge, Brave, Opera and Firefox; there is no installer checkbox, so use
+**Help > Browser integration…** in the app. In the "Load unpacked" folder
+picker, press **Cmd+Shift+G** (macOS) or **Ctrl+L** (Linux) and paste the
+extension folder path that the app shows, because it lives in the hidden
+`.awesome-downloader` folder in your home folder.
 
 ## Install the published extension (Chrome / Edge / Brave)
 

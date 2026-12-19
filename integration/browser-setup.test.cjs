@@ -21,7 +21,18 @@ test('browser discovery handles per-user and system install locations',async t=>
   await fs.mkdir(path.dirname(chrome),{recursive:true});await fs.writeFile(chrome,'');
   await fs.mkdir(path.dirname(firefox),{recursive:true});await fs.writeFile(firefox,'');
   const environment={LOCALAPPDATA:path.join(root,'local'),ProgramFiles:path.join(root,'programs')};
-  assert.equal(await findBrowserExecutable('Chrome',environment),chrome);
-  assert.equal(await findBrowserExecutable('Firefox',environment),firefox);
-  assert.equal(await findBrowserExecutable('Brave',environment),null);
+  assert.equal(await findBrowserExecutable('Chrome',environment,'win32'),chrome);
+  assert.equal(await findBrowserExecutable('Firefox',environment,'win32'),firefox);
+  assert.equal(await findBrowserExecutable('Brave',environment,'win32'),null);
+});
+
+test('browser discovery finds macOS app bundles and Linux commands on PATH',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'awesome-browser-posix-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const brave=path.join(root,'Applications','Brave Browser.app','Contents','MacOS','Brave Browser');
+  await fs.mkdir(path.dirname(brave),{recursive:true});await fs.writeFile(brave,'');
+  assert.equal(await findBrowserExecutable('Brave',{HOME:root},'darwin'),brave);
+  const bin=path.join(root,'bin'),edge=path.join(bin,'microsoft-edge');
+  await fs.mkdir(bin);await fs.writeFile(edge,'');
+  assert.equal(await findBrowserExecutable('Edge',{PATH:bin},'linux'),edge);
 });
