@@ -14,6 +14,9 @@ if (process.argv.includes('--native-host')) {
   const locked = app.requestSingleInstanceLock();
   let window, integrationWindow, optionsWindow, addWindow, schedulerWindow, engine, bridge, tray, updateController, openBrowserSetup, quitting = false, shutdownPromise;
   let browserSetupRequested = process.argv.includes('--browser-setup');
+  // An AppImage is mounted at a new temporary path on every launch; browsers and
+  // login items must point at the AppImage file itself.
+  const appExecutable = () => process.env.APPIMAGE || app.getPath('exe');
   const progressWindows = new Map();
   const progressWindowSizes = new WeakMap();
   const progressClosing = new WeakSet();
@@ -34,10 +37,27 @@ if (process.argv.includes('--native-host')) {
       } catch (error) { if (!['ENOENT','EEXIST'].includes(error.code)) throw error; }
       const { DownloadEngine } = await import('../core/engine.mjs');
       const { startBridge } = await import('../core/bridge.mjs');
-      engine = await new DownloadEngine({ dataDirectory: app.getPath('userData'), downloadDirectory: app.getPath('downloads') }).init();
+      // Linux without XDG user folders reports the home folder as Downloads.
+      let downloadDirectory = app.getPath('downloads');
+      if (path.resolve(downloadDirectory) === path.resolve(app.getPath('home'))) downloadDirectory = path.join(app.getPath('home'), 'Downloads');
+      engine = await new DownloadEngine({ dataDirectory: app.getPath('userData'), downloadDirectory }).init();
       const syncStartupSetting = () => {
-        if (process.platform !== 'win32' || !app.isPackaged) return;
-        app.setLoginItemSettings({ openAtLogin: engine.settings.startWithWindows !== false, path: app.getPath('exe'), args: ['--background'] });
+        if (!app.isPackaged) return;
+        const openAtLogin = engine.settings.startWithWindows !== false;
+        if (process.platform === 'win32' || process.platform === 'darwin') {
+          app.setLoginItemSettings({ openAtLogin, path: app.getPath('exe'), args: ['--background'] });
+          return;
+        }
+        // Linux desktops start programs listed in the XDG autostart folder.
+        const fsSync = require('node:fs');
+        const autostart = path.join(process.env.XDG_CONFIG_HOME || path.join(app.getPath('home'), '.config'), 'autostart', 'awesome-downloader.desktop');
+        try {
+          if (openAtLogin) {
+            fsSync.mkdirSync(path.dirname(autostart), { recursive: true });
+            const quoted = '"' + appExecutable().replace(/(["`$\\])/g, '\\$1') + '"';
+            fsSync.writeFileSync(autostart, `[Desktop Entry]\nType=Application\nName=Awesome Downloader\nExec=${quoted} --background\nX-GNOME-Autostart-enabled=true\n`);
+          } else fsSync.rmSync(autostart, { force: true });
+        } catch (error) { process.stderr.write(`Could not update autostart: ${error.message}\n`); }
       };
       syncStartupSetting();
       const fileIcons = require('./file-icons.cjs').createFileIconProvider({
@@ -71,21 +91,21 @@ if (process.argv.includes('--native-host')) {
           filter: require('./resource-copy.cjs').copyIfChanged
         });
         const quoteBatch = value => String(value).replaceAll('%', '%%');
-        await fs.writeFile(path.join(integrationRoot, 'integration', 'native-host.cmd'),
+        if (process.platform === 'win32') await fs.writeFile(path.join(integrationRoot, 'integration', 'native-host.cmd'),
           `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${quoteBatch(app.getPath('exe'))}" "%~dp0native-host.cjs"\r\n`);
       }
       // Use the bundled runtime even in development; browsers need not inherit Node's PATH.
-      if (!app.isPackaged) {
+      if (!app.isPackaged && process.platform === 'win32') {
         const fs = require('node:fs/promises');
         await fs.writeFile(path.join(integrationRoot, 'integration', 'native-host.cmd'), `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${app.getPath('exe').replaceAll('%', '%%')}" "%~dp0native-host.cjs"\r\n`);
       }
       const browserSetup = require('./browser-setup.cjs');
       let connectedBrowsers = [], browsers = [], connectionError = '';
-      await require('./browser-registration.cjs').prepareNativeHost(integrationRoot, app.getPath('exe'));
+      await require('./browser-registration.cjs').prepareNativeHost(integrationRoot, appExecutable());
       // Keep the browser intent in the launch configuration as well as the
       // connector. This lets an upgraded desktop repair an older connector
       // before that connector has been replaced on disk.
-      await require('node:fs/promises').writeFile(path.join(integrationRoot, 'integration', 'desktop-launch.json'), JSON.stringify({executable:app.getPath('exe'),args:app.isPackaged ? ['--browser-download'] : [root,'--browser-download']}));
+      await require('node:fs/promises').writeFile(path.join(integrationRoot, 'integration', 'desktop-launch.json'), JSON.stringify({executable:appExecutable(),args:app.isPackaged ? ['--browser-download'] : [root,'--browser-download']}));
       const connectBrowsers = async () => {
         try {
           const inspectedBrowsers = await require('./browser-registration.cjs').connectInstalledBrowsers({ dataDirectory: app.getPath('userData'), integrationRoot }, { includeSetupState: true });
@@ -224,6 +244,8 @@ if (process.argv.includes('--native-host')) {
             const result = await shell.openPath(d.path); if (result) throw new Error(result);
           } else if (action === 'openWith') {
             if (d.status !== 'complete' || !d.path) throw new Error('This download has not finished.');
+            // Only Windows has a system "Open with" chooser; elsewhere reveal the file.
+            if (process.platform !== 'win32') { shell.showItemInFolder(d.path); return; }
             await new Promise((resolve,reject)=>require('node:child_process').execFile(path.join(process.env.SystemRoot||'C:\\Windows','System32','OpenWith.exe'),[d.path],{windowsHide:true},error=>error?reject(error):resolve()));
           } else if (action === 'reveal') { if (d.path) shell.showItemInFolder(d.path); else await shell.openPath(d.directory); }
           else return engine.action(id, action);
@@ -284,6 +306,9 @@ if (process.argv.includes('--native-host')) {
       const command = name => () => window.webContents.send('downloader:command', name);
       const dismissBrowserIntegration = () => { if (integrationWindow && !integrationWindow.isDestroyed()) integrationWindow.close(); };
       Menu.setApplicationMenu(Menu.buildFromTemplate([
+        // macOS shows the first menu under the app name, and text fields only
+        // get copy/paste shortcuts from an Edit menu.
+        ...(process.platform === 'darwin' ? [{ role: 'appMenu' }, { role: 'editMenu' }] : []),
         { label: 'Tasks', submenu: [ { label: 'Add new download…', accelerator: 'CmdOrCtrl+N', click: command('add') }, { label: 'Add batch download…', click: command('add') }, { label: 'Add batch download from clipboard', click: command('paste') }, { type: 'separator' },
           { label: 'Export', submenu: [{ label: 'To text file…', click: async () => {
             const result = await dialog.showSaveDialog(window, { defaultPath: 'downloads.txt', filters: [{ name: 'URL list', extensions: ['txt'] }] });
@@ -350,6 +375,9 @@ if (process.argv.includes('--native-host')) {
           notification.on('click', onClick);
           notification.show();
         },
+        // Unsigned macOS builds cannot install updates in place; send the user
+        // to the release page instead.
+        openDownloadPage: process.platform === 'darwin' ? info => shell.openExternal(`https://github.com/Ahmadkhattak1/awesome-downloader/releases/tag/v${info.version}`) : null,
         installUpdate: async () => {
           quitting = true;
           await shutdownServices();

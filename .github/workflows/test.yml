@@ -1,10 +1,15 @@
-name: Windows tests
+name: Tests
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  test:
-    runs-on: windows-latest
+  platform:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -14,6 +19,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+  # The main-branch ruleset requires a check named "test"; it passes only when
+  # every platform passed.
+  test:
+    needs: platform
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: '[ "${{ needs.platform.result }}" = success ]'
   installer:
     needs: test
     runs-on: windows-latest
