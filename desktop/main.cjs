@@ -1,5 +1,5 @@
 const path = require('node:path');
-const {showProgress,closeCancelledProgress,needsCloseChoice,shouldCancelReviewOnClose}=require('./progress-window.cjs');
+const {showProgress,closeCancelledProgress,needsCloseChoice,shouldCancelReviewOnClose,CLOSE_CHOICES}=require('./progress-window.cjs');
 
 if (process.argv.includes('--native-host')) {
   require('../integration/native-host.cjs').runNativeHost();
@@ -212,12 +212,12 @@ if (process.argv.includes('--native-host')) {
             event.preventDefault();
             progressClosePrompts.add(progress);
             try{
-              const result=await dialog.showMessageBox(progress,{type:'question',title:'Close download window',message:'What would you like to do?',detail:'Minimize keeps the download running. Cancel download stops it and closes this window.',buttons:['Minimize','Cancel download'],defaultId:0,cancelId:0,noLink:true});
-              if(result.response===0){if(!progress.isDestroyed())progress.minimize();return;}
+              const result=await dialog.showMessageBox(progress,{type:'question',title:'Close download window',message:'This download is still running.',detail:'Keep downloading closes this window and the download continues in the main window. Pause keeps what has been downloaded so you can resume later. Cancel download stops it and deletes the partly downloaded file.',buttons:CLOSE_CHOICES.map(choice=>choice.label),defaultId:0,cancelId:0,noLink:true});
+              const {action}=CLOSE_CHOICES[result.response]||CLOSE_CHOICES[0];
               const latest=engine.downloads.find(item=>item.id===id);
-              if(!needsCloseChoice(latest)){progressClosing.add(progress);if(!progress.isDestroyed())progress.close();return;}
               progressClosing.add(progress);
-              await engine.action(id,latest?.needsReview?'remove':'cancel');
+              // The transfer may have finished or stopped while the prompt was open.
+              if(action&&needsCloseChoice(latest))await engine.action(id,action);
               if(!progress.isDestroyed())progress.close();
             }catch(error){
               progressClosing.delete(progress);

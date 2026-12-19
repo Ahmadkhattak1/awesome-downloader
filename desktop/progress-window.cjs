@@ -17,8 +17,17 @@ function closeCancelledProgress(window,download){
   }
   return false;
 }
+// Only a transfer that is running needs a choice. A paused, queued, failed or
+// scheduled download stays in the list and can be resumed from there.
+const RUNNING=new Set(['downloading','connecting','assembling','probing','active','running']);
 function needsCloseChoice(download){
-  return Boolean(download && !download.needsReview && !['complete','completed','cancelled','canceled'].includes(String(download.status||'').toLowerCase()));
+  return Boolean(download && !download.needsReview && RUNNING.has(String(download.status||'').toLowerCase()));
 }
+// Buttons of the close prompt, in order. The first is the default and Esc.
+const CLOSE_CHOICES=[
+  {label:'Keep downloading',action:null},
+  {label:'Pause',action:'pause'},
+  {label:'Cancel download',action:'cancel'}
+];
 function shouldCancelReviewOnClose(download){return download?.needsReview===true;}
-module.exports={showProgress,closeCancelledProgress,needsCloseChoice,shouldCancelReviewOnClose};
+module.exports={showProgress,closeCancelledProgress,needsCloseChoice,shouldCancelReviewOnClose,CLOSE_CHOICES};
