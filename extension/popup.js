@@ -2,7 +2,7 @@
   const api=globalThis.browser||chrome;
   const rules=globalThis.awesomeButtonSettings;
   const $=id=>document.getElementById(id);
-  const globalToggle=$('global-toggle'),siteToggle=$('site-toggle'),siteRow=$('site-row'),siteNote=$('site-note');
+  const globalToggle=$('global-toggle'),siteToggle=$('site-toggle'),siteRow=$('site-row');
   const styleInputs=[...document.querySelectorAll('input[name=style]')];
   let settings=rules.normalize(undefined),site='';
   try{
@@ -12,16 +12,16 @@
   }catch{}
   function render(){
     globalToggle.checked=settings.enabled;
-    $('global-hint').textContent=settings.enabled?'Showing on videos everywhere':'Off, except sites you turn on below';
     for(const input of styleInputs)input.checked=input.value===settings.style;
     siteRow.hidden=!site;
+    const on=site?rules.enabledFor(settings,site):settings.enabled;
+    document.body.classList.toggle('off',!on);
     if(!site)return;
-    const key=rules.siteKey(site),on=rules.enabledFor(settings,site);
+    const key=rules.siteKey(site);
     siteToggle.checked=on;
+    siteToggle.setAttribute('aria-label',`Show download buttons on ${key}`);
     $('site-name').textContent=key;
-    const exception=Object.hasOwn(settings.sites,key);
-    siteNote.hidden=!exception;
-    siteNote.textContent=exception?(on?`Buttons stay on for ${key} even though they are off everywhere else.`:`Buttons are hidden on ${key} only.`):'';
+    siteRow.title=Object.hasOwn(settings.sites,key)?(on?'On here, even though the main switch is off':'Off on this site only'):'';
   }
   async function save(next){
     settings=rules.normalize(next);render();
@@ -32,11 +32,12 @@
   globalToggle.addEventListener('change',()=>save(rules.withEnabled(settings,globalToggle.checked)));
   siteToggle.addEventListener('change',()=>save(rules.withSite(settings,site,siteToggle.checked)));
   for(const input of styleInputs)input.addEventListener('change',()=>{if(input.checked)save(rules.withStyle(settings,input.value));});
-  // Show the shortcut the person actually has; they may have changed or cleared it.
+  // Show the shortcut the person actually has; hide it if they cleared it.
   try{
     const command=(await api.commands.getAll()).find(item=>item.name==='toggle-video-buttons');
     const note=$('shortcut-note');
-    if(command&&!command.shortcut)note.textContent='Tip: set a keyboard shortcut for turning buttons on or off in your browser’s extension shortcuts page.';
-    else if(command?.shortcut)note.replaceChildren('Press ',...command.shortcut.split('+').flatMap((key,index)=>{const kbd=document.createElement('kbd');kbd.textContent=key;return index?['+',kbd]:[kbd];}),' to turn buttons on or off everywhere.');
+    note.title='Turn download buttons on or off';
+    if(command&&!command.shortcut)note.hidden=true;
+    else if(command?.shortcut)note.replaceChildren(...command.shortcut.split('+').flatMap((key,index)=>{const kbd=document.createElement('kbd');kbd.textContent=key;return index?['+',kbd]:[kbd];}));
   }catch{}
 })();

@@ -1,0 +1,20 @@
+*{box-sizing:border-box}
+html,body{margin:0;background:#f6f8f7;color:#17221d;font:13px/1.45 "Segoe UI",system-ui,sans-serif}
+body{padding:16px 18px}
+header{display:flex;gap:12px;align-items:flex-start}
+header img{width:40px;height:40px;flex:none}
+header div{min-width:0}
+h1{font-size:15px;line-height:1.3;margin:1px 0 4px}
+.file{margin:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.detail{margin:0;color:#5a6861;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.choices{display:grid;grid-template-columns:1.3fr 1fr;gap:8px;margin:16px 0 10px}
+button{font:600 13px "Segoe UI",system-ui,sans-serif;height:34px;border-radius:6px;border:1px solid #c3ccc8;background:#fff;color:#17221d;cursor:pointer}
+button:hover{background:#eef2f0}
+button.primary{background:#2f8a5b;border-color:#2f8a5b;color:#fff}
+button.primary:hover{background:#277a50}
+button:focus-visible,input:focus-visible{outline:2px solid #2f7dd1;outline-offset:2px}
+button:disabled{opacity:.6;cursor:default}
+.remember{display:flex;align-items:center;gap:7px;cursor:pointer}
+.remember input{margin:0}
+.hint{margin:6px 0 0;color:#5a6861;font-size:11.5px}
+.error{margin:6px 0 0;color:#a3261f;font-size:12px}

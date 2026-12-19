@@ -10,7 +10,8 @@ download-proxy service.
 
 To show download choices and complete downloads selected by the user, the
 extension processes the current page address and title, media addresses and
-metadata, and a small set of request headers needed by
+metadata, the address, name and size of downloads the browser starts (to ask
+where they should be saved), and a small set of request headers needed by
 some sites (`Referer`, `Origin`, `User-Agent`, cookies, or authorization headers).
 For YouTube playback it may also process bounded player and streaming-session
 metadata. This is browsing activity and may include authentication information.

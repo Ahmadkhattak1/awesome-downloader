@@ -14,7 +14,9 @@ export async function startBridge(engine, { dataDirectory, port = 17843, onDownl
     const expected = Buffer.from(`Bearer ${token}`);
     if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) return answer(401, { error: 'Unauthorized.' });
     if (req.method === 'GET' && req.url === '/health') return answer(200, { ok: true, version: '0.1.0' });
-    if (req.method !== 'POST' || !['/downloads','/formats'].includes(req.url)) return answer(404, { error: 'Not found.' });
+    // The extension reads and saves only its own browser-download preference here.
+    if (req.method === 'GET' && req.url === '/preferences') return answer(200, { ok: true, browserDownloads: engine.settings.browserDownloads || 'ask' });
+    if (req.method !== 'POST' || !['/downloads','/formats','/preferences'].includes(req.url)) return answer(404, { error: 'Not found.' });
     if (!String(req.headers['content-type']).startsWith('application/json')) return answer(415, { error: 'JSON required.' });
     let size = 0;
     try {
@@ -26,6 +28,7 @@ export async function startBridge(engine, { dataDirectory, port = 17843, onDownl
       }
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if(req.url==='/formats')return answer(200,{ok:true,items:await youtubeFormats(body.url)});
+      if(req.url==='/preferences'){await engine.updateSettings({browserDownloads:body.browserDownloads});return answer(200,{ok:true,browserDownloads:engine.settings.browserDownloads});}
       // Browser callers cannot select filesystem destinations or arbitrary app actions.
       const payload = { url: body.url, youtubeFormat:body.youtubeFormat, sabr:body.sabr, startNow: body.startNow === true, audioUrl: body.audioUrl, outputFormat:body.outputFormat, urls: body.urls, filename: body.filename, referer: body.referer, headers: body.headers };
       const ids = await (onDownload ? onDownload(payload) : engine.add(payload));
