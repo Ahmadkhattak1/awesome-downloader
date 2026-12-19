@@ -67,3 +67,11 @@ test('paired HLS produces decodable MP4 or actual audio-only MP3 as requested', 
   assert.match(metadata.stderr,/Audio: mp3/);
   assert.doesNotMatch(metadata.stderr,/Video:/);
 });
+
+test('Linux FFmpeg never loads the system gconv modules that crash its static build', async () => {
+  const { ffmpegEnvironment } = await import('../core/mux.mjs');
+  const linux = ffmpegEnvironment({ PATH: '/usr/bin' }, 'linux');
+  assert.equal(linux.PATH, '/usr/bin');
+  assert.match(linux.GCONV_PATH, /^\/nonexistent\//);
+  for (const platform of ['win32', 'darwin']) assert.deepEqual(ffmpegEnvironment({ PATH: 'x' }, platform), { PATH: 'x' });
+});
