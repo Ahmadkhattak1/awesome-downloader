@@ -1,5 +1,5 @@
 /* Downloads require extension UI messages; page player metadata is bounded and sanitized. */
-if(typeof importScripts==='function') importScripts('hls.js','youtube-media.js','fbcdn.js');
+if(typeof importScripts==='function') importScripts('hls.js','youtube-media.js','fbcdn.js','button-settings.js');
 const api = globalThis.browser || chrome;
 const HOST = 'com.awesome.downloader';
 const CACHE_KEY = 'mediaByTab';
@@ -235,3 +235,22 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
   task().then(respond, error => respond({ok: false, error: error.message}));
   return true;
 });
+// Video button switch: a keyboard shortcut flips it everywhere, and the toolbar
+// badge says OFF so a hidden button never looks like a detection failure.
+const buttonRules=globalThis.awesomeButtonSettings;
+async function showButtonState(raw){
+  if(!buttonRules)return;
+  const on=buttonRules.normalize(raw).enabled;
+  try{await api.action.setBadgeText({text:on?'':'OFF'});if(!on)await api.action.setBadgeBackgroundColor?.({color:'#6b7570'});}catch{}
+}
+async function toggleVideoButtons(){
+  const data=await api.storage.local.get(buttonRules.KEY);
+  const next=buttonRules.withEnabled(data[buttonRules.KEY],!buttonRules.normalize(data[buttonRules.KEY]).enabled);
+  await api.storage.local.set({[buttonRules.KEY]:next});
+  return next;
+}
+if(buttonRules){
+  api.commands?.onCommand?.addListener(command=>{if(command==='toggle-video-buttons')toggleVideoButtons().catch(()=>{});});
+  api.storage.onChanged?.addListener((changes,area)=>{if(area==='local'&&changes[buttonRules.KEY])showButtonState(changes[buttonRules.KEY].newValue);});
+  api.storage.local.get(buttonRules.KEY).then(data=>showButtonState(data[buttonRules.KEY]),()=>{});
+}
