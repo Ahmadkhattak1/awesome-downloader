@@ -6,40 +6,21 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <header>
-    <img src="icons/icon48.png" alt="">
-    <div><h1>Awesome Downloader</h1><p>Browser integration installed</p></div>
-  </header>
-  <section class="settings" aria-labelledby="buttons-heading">
-    <h2 id="buttons-heading">Video download buttons</h2>
-    <label class="switch-row">
-      <span><strong>All sites</strong><small id="global-hint">Show a download button on videos everywhere</small></span>
-      <input type="checkbox" role="switch" id="global-toggle">
-    </label>
-    <label class="switch-row" id="site-row" hidden>
-      <span><strong>This site</strong><small id="site-name"></small></span>
-      <input type="checkbox" role="switch" id="site-toggle">
-    </label>
-    <p class="note" id="site-note" hidden></p>
-    <fieldset class="styles">
-      <legend>Button style</legend>
-      <label class="style-choice">
-        <input type="radio" name="style" value="classic">
-        <span class="preview classic-preview" aria-hidden="true"><span class="classic-bar">↓ Download this video ▾</span><span class="classic-x">×</span></span>
-        <span class="style-name">Classic</span>
-      </label>
-      <label class="style-choice">
-        <input type="radio" name="style" value="minimal">
-        <span class="preview minimal-preview" aria-hidden="true"><span class="minimal-dot"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 2v8.2M4.3 6.8 8 10.5l3.7-3.7M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span>
-        <span class="style-name">Minimal</span>
-      </label>
-    </fieldset>
-    <p class="note" id="shortcut-note">Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> to turn buttons on or off everywhere.</p>
-  </section>
-  <main>
-    <p>Play a video, then use the download button on the player to choose a quality and send it to the desktop app. You can also right-click a file, video, audio, or link and choose <strong>Download with Awesome Downloader</strong>.</p>
-  </main>
-  <footer>Keep Awesome Downloader running. If the video button is missing and buttons are on, open <strong>Browser Integration</strong> in the desktop app, refresh the browser status, and reload the page.</footer>
+  <label class="row main">
+    <img src="icons/icon32.png" alt="">
+    <span class="name">Download buttons</span>
+    <input type="checkbox" role="switch" id="global-toggle" aria-label="Show download buttons on all sites">
+  </label>
+  <label class="row" id="site-row" hidden>
+    <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M1.8 8h12.4M8 1.8c1.9 2 1.9 10.4 0 12.4M8 1.8c-1.9 2-1.9 10.4 0 12.4"/></svg>
+    <span class="name" id="site-name"></span>
+    <input type="checkbox" role="switch" id="site-toggle">
+  </label>
+  <div class="styles" role="radiogroup" aria-label="Button style">
+    <label title="Classic"><input type="radio" name="style" value="classic"><span class="chip"><span class="bar">↓ Download</span></span></label>
+    <label title="Minimal"><input type="radio" name="style" value="minimal"><span class="chip"><span class="dot"><svg viewBox="0 0 16 16"><path d="M8 2.5v7.5M4.8 6.8 8 10l3.2-3.2M3.5 13h9"/></svg></span></span></label>
+  </div>
+  <p class="shortcut" id="shortcut-note"><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd></p>
   <script src="button-settings.js"></script>
   <script src="popup.js"></script>
 </body>
