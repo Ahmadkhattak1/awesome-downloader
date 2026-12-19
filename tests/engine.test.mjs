@@ -529,6 +529,10 @@ test('connection-limited hosts restart once and remember one connection for that
     const interval = setInterval(() => {
       if (offset > end) { clearInterval(interval); res.end(); return; }
       const until = Math.min(end + 1, offset + 16384);
+      // Free the slot before the last bytes go out. With Content-Length the
+      // client finishes as soon as it reads them, which can be before the
+      // server sees 'close'; releasing later made the restart race this count.
+      if (until > end) release();
       res.write(f.data.subarray(offset, until));
       offset = until;
     }, 5);
@@ -539,7 +543,7 @@ test('connection-limited hosts restart once and remember one connection for that
   const [firstId] = await f.engine.add({ url: `${f.url}/file.bin` });
   const first = f.engine.downloads.find(d => d.id === firstId);
   await until(() => ['complete', 'error'].includes(first.status));
-  assert.equal(first.status, 'complete', `${first.error}; rejected=${rejected} fullRangeRestarts=${fullRangeRestarts} ranges=${JSON.stringify(rangesByPath.get('/file.bin'))} segments=${JSON.stringify(first.segments)}`);
+  assert.equal(first.status, 'complete', first.error);
   assert.ok(rejected > 0, 'fixture must reject excess parallel connections');
   assert.equal(fullRangeRestarts, 1);
   assert.equal(first.connections, 1);
