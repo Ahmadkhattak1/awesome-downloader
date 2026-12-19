@@ -7,6 +7,9 @@ Download Manager and not a complete feature-for-feature replacement.
 **Early preview:** Private/sign-in-required, DRM and live media are unsupported. Please report bugs
 without sharing session tokens or signed media links.
 
+**[Download Awesome Downloader for Windows, Mac or Linux](https://ahmadyaseen.com/awesome-downloader/)** at
+ahmadyaseen.com/awesome-downloader. The page picks the right file for your computer.
+
 ## Just want to use it?
 
 Open the [latest release](https://github.com/Ahmadkhattak1/awesome-downloader/releases/latest)
