@@ -56,23 +56,30 @@ test('missing runtime ID retires page scripts without sending again',()=>{
   assert.equal(h.calls,1);assert.equal(h.removed,1);assert.equal(h.callbacks.size,0);
 });
 
-test('page scrolling dismisses chooser and does not pin an offscreen video button',async()=>{
+test('page scrolling closes the menu and the button follows the video without blinking',async()=>{
   const h=harness('content.js','success'),host=h.hosts[0];
+  h.context.requestAnimationFrame=fn=>{fn();return 1;};
   host.shadow.chooser={remove(){delete host.shadow.chooser;}};
+  h.video.getBoundingClientRect=()=>({top:-100,bottom:250,left:0,right:600,width:600,height:350});
   h.events.get('scroll')({composedPath:()=>[]});
-  assert.equal(host.shadow.chooser,undefined);assert.equal(host.style.display,'none');
+  assert.equal(host.shadow.chooser,undefined);
+  // Still shown while scrolling, pinned to the visible top of the video.
+  assert.equal(host.style.display,'block');assert.equal(host.style.top,'5px');
   h.video.getBoundingClientRect=()=>({top:-400,bottom:-50,left:0,right:600,width:600,height:350});
-  await new Promise(resolve=>setTimeout(resolve,180));
+  h.events.get('scroll')({composedPath:()=>[]});
   assert.equal(host.style.display,'none');
   h.invalidate();h.events.get('resize')();
 });
 
 test('video controls follow the visible clipped area instead of the raw video bounds',()=>{
-  const h=harness('content.js','success'),host=h.hosts[0],observer=h.intersections[0];
-  observer.emit(h.video,{top:0,bottom:120,left:20,right:620,width:600,height:120});
+  const h=harness('content.js','success'),host=h.hosts[0];
+  const feed={style:{overflowY:'auto'},isConnected:true,parentElement:null,getBoundingClientRect:()=>({top:0,bottom:120,left:20,right:500})};
+  h.video.parentElement=feed;h.context.getComputedStyle=element=>element.style;
+  h.observers[0].fn();
   assert.equal(host.style.display,'block');
-  assert.equal(host.style.left,'432px');
-  observer.emit(h.video,{top:0,bottom:40,left:20,right:620,width:600,height:40});
+  assert.equal(host.style.left,'312px'); // 500 (feed edge) - 180 (bar) - 8
+  feed.getBoundingClientRect=()=>({top:0,bottom:40,left:20,right:620});
+  h.events.get('resize')();
   assert.equal(host.style.display,'none');
 });
 

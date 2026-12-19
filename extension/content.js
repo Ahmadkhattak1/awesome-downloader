@@ -33,25 +33,18 @@
   const seen = new WeakSet();
   const records = new Set();
   let pending = false;
-  let stopped = false, scanFrame, mutationObserver, scrollTimer, scrolling=false;
+  let stopped = false, scanFrame, mutationObserver, positionFrame;
   const listeners = new AbortController();
-  const resizeObserver = new ResizeObserver(() => position());
-  const intersectionObserver = new IntersectionObserver(entries => {
-    for(const entry of entries){
-      const record=[...records].find(value=>value.video===entry.target);
-      if(record)record.intersection=entry;
-    }
-    position();
-  },{threshold:[0,0.01]});
+  const resizeObserver = new ResizeObserver(() => {for(const record of records)record.clips=undefined;position();});
+  const intersectionObserver = new IntersectionObserver(() => position(),{threshold:[0,0.01]});
   const direct = value => { try { const u = new URL(value, location.href); return /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } };
   const mediaIdentity = video => JSON.stringify([location.href,video.currentSrc||'',video.src||'',video.poster||'']);
   function shutdown() {
     if(stopped)return;
     stopped=true;
     listeners.abort();
-    clearTimeout(scrollTimer);
     mutationObserver?.disconnect();resizeObserver.disconnect();intersectionObserver.disconnect();
-    if(scanFrame!==undefined)cancelAnimationFrame(scanFrame);
+    if(scanFrame!==undefined)cancelAnimationFrame(scanFrame);if(positionFrame!==undefined)cancelAnimationFrame(positionFrame);
     for(const record of records){record.sourceObserver?.disconnect();globalThis.awesomeClickGuard?.unregister(record.host);record.host.remove();}
     records.clear();
     try{api.runtime.onMessage.removeListener(onMessage);}catch{}
@@ -204,6 +197,28 @@
     }
     return null;
   }
+  // Ancestors that scroll or hide overflow clip the video (feeds, carousels).
+  function clippingAncestors(video) {
+    const clips=[];
+    if(typeof getComputedStyle!=='function')return clips;
+    for(let node=video.parentElement;node&&node!==document.documentElement&&clips.length<8;node=node.parentElement){
+      const style=getComputedStyle(node);
+      if(/(hidden|scroll|auto|clip)/.test(`${style.overflow||''} ${style.overflowX||''} ${style.overflowY||''}`))clips.push(node);
+    }
+    return clips;
+  }
+  // The part of the video a person can actually see right now.
+  function visibleArea(record) {
+    const rect=record.video.getBoundingClientRect();
+    let top=Math.max(rect.top,0),left=Math.max(rect.left,0),bottom=Math.min(rect.bottom,innerHeight),right=Math.min(rect.right,innerWidth);
+    record.clips??=clippingAncestors(record.video);
+    for(const node of record.clips){
+      if(!node.isConnected){record.clips=undefined;continue;}
+      const clip=node.getBoundingClientRect();
+      top=Math.max(top,clip.top);left=Math.max(left,clip.left);bottom=Math.min(bottom,clip.bottom);right=Math.min(right,clip.right);
+    }
+    return {top,left,bottom,right,width:Math.max(0,right-left),height:Math.max(0,bottom-top)};
+  }
   function position() {
     if(!connected())return;
     for (const record of records) {
@@ -212,10 +227,8 @@
       const fullscreen=document.fullscreenElement;
       const parent=fullscreen && fullscreen !== record.video && fullscreen.contains(record.video) ? fullscreen : topLayerAncestor(record.video) || document.documentElement;
       if(record.host.parentNode !== parent) parent.appendChild(record.host);
-      const rect = record.video.getBoundingClientRect(),intersection=record.intersection;
-      const clipped=intersection?.intersectionRect;
-      const visibleRect=clipped&&intersection.isIntersecting?clipped:rect;
-      const visible = buttonsAllowed() && !scrolling && !record.dismissed && (!intersection||intersection.isIntersecting) && visibleRect.width > 100 && visibleRect.height > 60 && visibleRect.bottom > 0 && visibleRect.top < innerHeight && visibleRect.right > 0 && visibleRect.left < innerWidth;
+      const visibleRect = visibleArea(record);
+      const visible = buttonsAllowed() && !record.dismissed && visibleRect.width > 100 && visibleRect.height > 60 && visibleRect.bottom > 0 && visibleRect.top < innerHeight && visibleRect.right > 0 && visibleRect.left < innerWidth;
       record.host.style.display = visible ? 'block' : 'none';
       if(!visible){closeChooser(record);continue;}
       const width = record.host.offsetWidth || 180, height = record.host.offsetHeight || 27;
@@ -248,11 +261,17 @@
     if(!inside)closeChoosers();
   },{capture:true,signal:listeners.signal});
   document.addEventListener('keydown',event=>{if(event.key==='Escape')closeChoosers(undefined,true);},{capture:true,signal:listeners.signal});
+  // Follow the video on every frame while the page scrolls, using its live
+  // position. Hiding during scroll, or trusting the intersection observer's
+  // last report, made the button blink and jump.
+  function schedulePosition() {
+    if(positionFrame!==undefined||stopped)return;
+    positionFrame=requestAnimationFrame(()=>{positionFrame=undefined;position();});
+  }
   function onScroll(event) {
     // Scrolling the quality list itself must remain usable.
     if(event?.composedPath?.().some(node=>[...records].some(record=>node===record.host)))return;
-    scrolling=true;closeChoosers();clearTimeout(scrollTimer);
-    scrollTimer=setTimeout(()=>{scrolling=false;position();},140);
+    closeChoosers();schedulePosition();
   }
   addEventListener('scroll', onScroll, {capture:true,signal:listeners.signal}); addEventListener('resize', position, {signal:listeners.signal});addEventListener('popstate',position,{signal:listeners.signal});addEventListener('hashchange',position,{signal:listeners.signal}); document.addEventListener('fullscreenchange',position,{signal:listeners.signal});document.addEventListener('yt-navigate-finish',position,{signal:listeners.signal});
   function onMessage(message, sender, respond) {
