@@ -13,9 +13,14 @@ test('cancel closes progress, but completion keeps its completion actions visibl
   assert.equal(windows.closeCancelledProgress(window,{status:'cancelled'}),true);
   assert.equal(closed,1);
 });
-test('only unfinished downloads ask whether to minimize or cancel on window close',()=>{
+test('only running downloads ask what to do on window close',()=>{
   assert.equal(windows.needsCloseChoice({status:'downloading'}),true);
-  assert.equal(windows.needsCloseChoice({status:'paused'}),true);
+  assert.equal(windows.needsCloseChoice({status:'connecting'}),true);
+  assert.equal(windows.needsCloseChoice({status:'assembling'}),true);
+  assert.equal(windows.needsCloseChoice({status:'paused'}),false);
+  assert.equal(windows.needsCloseChoice({status:'queued'}),false);
+  assert.equal(windows.needsCloseChoice({status:'scheduled'}),false);
+  assert.equal(windows.needsCloseChoice({status:'error'}),false);
   assert.equal(windows.needsCloseChoice({status:'paused',needsReview:true}),false);
   assert.equal(windows.needsCloseChoice({status:'complete'}),false);
   assert.equal(windows.needsCloseChoice({status:'cancelled'}),false);
@@ -25,4 +30,7 @@ test('an unstarted confirmation cancels directly when its native close button is
   assert.equal(windows.shouldCancelReviewOnClose({status:'paused',needsReview:true}),true);
   assert.equal(windows.shouldCancelReviewOnClose({status:'downloading'}),false);
   assert.equal(windows.shouldCancelReviewOnClose(null),false);
+});
+test('the close prompt keeps downloading by default and offers pause before cancel',()=>{
+  assert.deepEqual(windows.CLOSE_CHOICES.map(choice=>choice.action),[null,'pause','cancel']);
 });
