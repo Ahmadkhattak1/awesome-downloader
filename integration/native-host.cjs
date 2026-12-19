@@ -76,7 +76,13 @@ function sanitizeSabr(value,downloadUrl) {
   }
   return {videoId,serverAbrStreamingUrl,videoPlaybackUstreamerConfig,clientInfo,formats,videoItag,audioItag,requestBody};
 }
+const BROWSER_DOWNLOAD_MODES=['ask','browser','app'];
 function sanitizeRequest(message) {
+  if (message?.action === 'getPreferences') return {action:'getPreferences'};
+  if (message?.action === 'setPreferences') {
+    if (!BROWSER_DOWNLOAD_MODES.includes(message.browserDownloads)) throw new Error('Invalid browser download preference.');
+    return {action:'setPreferences',browserDownloads:message.browserDownloads};
+  }
   if (!message || !['download','formats'].includes(message.action)) throw new Error('Unsupported native action.');
   const result = {url:validateUrl(message.url)};
   if(message.action==='formats') {
@@ -113,8 +119,11 @@ function readBridge(configPath) {
 }
 function submitDownload(payload, config) {
   return new Promise((resolve, reject) => {
-    const body = JSON.stringify(payload);
-    const request = http.request({host:'127.0.0.1',port:config.port,path:payload.action==='formats'?'/formats':'/downloads',method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),'Authorization':`Bearer ${config.token}`},timeout:payload.action==='formats'?55000:15000}, response => {
+    const preferences = ['getPreferences','setPreferences'].includes(payload.action);
+    const body = payload.action==='getPreferences' ? '' : JSON.stringify(payload);
+    const headers = {'Authorization':`Bearer ${config.token}`};
+    if (body) Object.assign(headers,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)});
+    const request = http.request({host:'127.0.0.1',port:config.port,path:preferences?'/preferences':payload.action==='formats'?'/formats':'/downloads',method:payload.action==='getPreferences'?'GET':'POST',headers,timeout:payload.action==='formats'?55000:preferences?5000:15000}, response => {
       let result='';
       response.on('data', chunk => { result += chunk; if (result.length > MAX_MESSAGE) response.destroy(new Error('Desktop response too large.')); });
       response.on('error',reject);
@@ -124,7 +133,7 @@ function submitDownload(payload, config) {
           try { const data=JSON.parse(result);if(typeof data.error==='string')reason=data.error.replace(/https?:\/\/\S+/g,'[URL]').replace(/[\x00-\x1f\x7f]/g,' ').slice(0,700); } catch {}
           reject(new Error(reason ? `${reason} (${response.statusCode})` : `Desktop request failed (${response.statusCode}).`)); return;
         }
-        try { const data=JSON.parse(result); if (!data || typeof data !== 'object' || data.ok === false) throw new Error(data?.error || 'Desktop rejected download.'); resolve(payload.action==='formats'?{ok:true,items:data.items}:{ok:true,id:data.id || data.download?.id || data.ids?.[0]}); } catch(error) { reject(new Error(`Invalid desktop response: ${error.message}`)); }
+        try { const data=JSON.parse(result); if (!data || typeof data !== 'object' || data.ok === false) throw new Error(data?.error || 'Desktop rejected download.'); resolve(payload.action==='formats'?{ok:true,items:data.items}:preferences?{ok:true,browserDownloads:BROWSER_DOWNLOAD_MODES.includes(data.browserDownloads)?data.browserDownloads:'ask'}:{ok:true,id:data.id || data.download?.id || data.ids?.[0]}); } catch(error) { reject(new Error(`Invalid desktop response: ${error.message}`)); }
       });
     });
     request.on('timeout',()=>request.destroy(new Error('Desktop connection timed out.')));
@@ -144,6 +153,8 @@ function runNativeHost({input=process.stdin,output=process.stdout,configPath}={}
         try { result = await submitDownload(payload,readBridge(configPath)); }
         catch (error) {
           if (!['ENOENT','ECONNREFUSED'].includes(error.code)) throw error;
+          // Reading or saving a preference never starts the app; the extension keeps its own copy.
+          if (['getPreferences','setPreferences'].includes(payload.action)) throw error;
           const launch = JSON.parse(fs.readFileSync(path.join(__dirname,'desktop-launch.json'),'utf8'));
           if (!path.isAbsolute(launch.executable) || !Array.isArray(launch.args)) throw new Error('Desktop launch configuration is invalid.');
           const env = {...process.env}; delete env.ELECTRON_RUN_AS_NODE;

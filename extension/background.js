@@ -1,9 +1,10 @@
 /* Downloads require extension UI messages; page player metadata is bounded and sanitized. */
-if(typeof importScripts==='function') importScripts('hls.js','youtube-media.js','fbcdn.js','button-settings.js');
+if(typeof importScripts==='function') importScripts('hls.js','youtube-media.js','fbcdn.js','button-settings.js','browser-downloads.js');
 const api = globalThis.browser || chrome;
 const HOST = 'com.awesome.downloader';
 const CACHE_KEY = 'mediaByTab';
 const SABR_KEY = 'sabrByTab';
+const BROWSER_DOWNLOAD_ACTIONS = ['browserDownloadChoice', 'browserDownloadMode', 'setBrowserDownloadMode'];
 let serial = Promise.resolve();
 // Credentials stay in worker memory and are used only for the selected observed URL.
 const requestContext = new Map();
@@ -185,6 +186,7 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
 });
 api.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== api.runtime.id) return false;
+  if (BROWSER_DOWNLOAD_ACTIONS.includes(message?.action)) return false; // Answered by the browser-download listener below.
   const task = async () => {
     if(message.action==='playerResponse' && sender.tab) {
       const page=new URL(sender.url || sender.tab.url || 'https://invalid.local');
@@ -253,4 +255,101 @@ if(buttonRules){
   api.commands?.onCommand?.addListener(command=>{if(command==='toggle-video-buttons')toggleVideoButtons().catch(()=>{});});
   api.storage.onChanged?.addListener((changes,area)=>{if(area==='local'&&changes[buttonRules.KEY])showButtonState(changes[buttonRules.KEY].newValue);});
   api.storage.local.get(buttonRules.KEY).then(data=>showButtonState(data[buttonRules.KEY]),()=>{});
+}
+// Ordinary browser downloads. The person chooses, once or for good, whether a
+// website's own download button saves through the browser or Awesome Downloader.
+// The desktop app owns the saved choice; this extension keeps a copy for when
+// the app is closed.
+const downloadRules=globalThis.awesomeBrowserDownloads;
+async function cachedDownloadMode(){
+  const data=await api.storage.local.get(downloadRules.KEY);
+  return downloadRules.normalizeMode(data[downloadRules.KEY]);
+}
+async function saveDownloadMode(mode){
+  mode=downloadRules.normalizeMode(mode);
+  await api.storage.local.set({[downloadRules.KEY]:mode,[downloadRules.SYNC_KEY]:true});
+  try{await nativeSend({action:'setPreferences',browserDownloads:mode});await api.storage.local.set({[downloadRules.SYNC_KEY]:false});}catch{}
+  return mode;
+}
+async function currentDownloadMode(){
+  const cached=await cachedDownloadMode();
+  try{
+    const data=await api.storage.local.get(downloadRules.SYNC_KEY);
+    // A choice made while the app was closed is sent once it is reachable.
+    if(data[downloadRules.SYNC_KEY]){await nativeSend({action:'setPreferences',browserDownloads:cached});await api.storage.local.set({[downloadRules.SYNC_KEY]:false});return cached;}
+    const result=await Promise.race([nativeSend({action:'getPreferences'}),new Promise((_,reject)=>setTimeout(()=>reject(new Error('timeout')),2000))]);
+    const mode=downloadRules.normalizeMode(result.browserDownloads);
+    if(mode!==cached)await api.storage.local.set({[downloadRules.KEY]:mode});
+    return mode;
+  }catch{return cached;}
+}
+function tabForUrl(url){
+  for(const [tabId,urls] of requestContext)if(urls.has(url))return tabId;
+  return undefined;
+}
+async function sendBrowserDownloadToApp(item){
+  const request=downloadRules.handoff(item);
+  try{
+    await enqueue(request,tabForUrl(request.url));
+  }catch(error){
+    await api.downloads.resume(item.id).catch(()=>{});
+    await api.storage.local.set({lastError:`Browser download was kept: ${error.message}`});
+    return false;
+  }
+  try{await api.downloads.cancel(item.id);await api.downloads.erase?.({id:item.id});}
+  catch(error){await api.storage.local.set({lastError:`The browser download could not be canceled; Awesome Downloader continues the transfer: ${error.message}`});}
+  return true;
+}
+async function updateAsks(change){
+  const data=await api.storage.session.get(downloadRules.ASK_KEY);
+  const asks=data[downloadRules.ASK_KEY]||{};change(asks);
+  await api.storage.session.set({[downloadRules.ASK_KEY]:asks});
+  return asks;
+}
+async function askAboutDownload(item){
+  const window=await api.windows.create({url:api.runtime.getURL(`ask.html?id=${encodeURIComponent(item.id)}`),type:'popup',width:440,height:268,focused:true});
+  await updateAsks(asks=>{asks[window.id]=item.id;});
+}
+async function resolveDownloadChoice({id,choice,remember}){
+  const [item]=await api.downloads.search({id:Number(id)});
+  if(!item)throw new Error('This download is no longer available.');
+  let windowId;
+  await updateAsks(asks=>{for(const [key,value] of Object.entries(asks))if(value===item.id){windowId=Number(key);delete asks[key];}});
+  if(remember)await saveDownloadMode(choice==='app'?'app':'browser');
+  if(choice==='app')await sendBrowserDownloadToApp(item);
+  else await api.downloads.resume(item.id).catch(()=>{});
+  if(windowId!==undefined)await api.windows.remove(windowId).catch(()=>{});
+  return {ok:true};
+}
+if(downloadRules&&api.downloads){
+  api.downloads.onCreated.addListener(async item=>{
+    if(!downloadRules.shouldOffer(item))return;
+    try{
+      // Pause first, so a quick file can't finish before the person chooses.
+      if(await cachedDownloadMode()==='browser'&&await currentDownloadMode()==='browser')return;
+      await api.downloads.pause(item.id);
+      const mode=await currentDownloadMode();
+      if(mode==='browser')await api.downloads.resume(item.id);
+      else if(mode==='app')await sendBrowserDownloadToApp(item);
+      else await askAboutDownload(item);
+    }catch(error){
+      await api.downloads.resume(item.id).catch(()=>{});
+      await api.storage.local.set({lastError:`Browser download was kept: ${error.message}`}).catch(()=>{});
+    }
+  });
+  // Closing the question without choosing keeps the download in the browser.
+  api.windows?.onRemoved?.addListener(async windowId=>{
+    let downloadId;
+    await updateAsks(asks=>{downloadId=asks[windowId];delete asks[windowId];});
+    if(downloadId!==undefined)await api.downloads.resume(downloadId).catch(()=>{});
+  });
+  api.runtime.onMessage.addListener((message,sender,respond)=>{
+    // Only the extension's own pages (the question window), never a web page's content script.
+    if(sender.id!==api.runtime.id||!String(sender.url||'').startsWith(api.runtime.getURL(''))||!BROWSER_DOWNLOAD_ACTIONS.includes(message?.action))return false;
+    const task=message.action==='browserDownloadChoice'?resolveDownloadChoice(message)
+      :message.action==='setBrowserDownloadMode'?saveDownloadMode(message.mode).then(mode=>({ok:true,mode}))
+      :currentDownloadMode().then(mode=>({ok:true,mode}));
+    task.then(respond,error=>respond({ok:false,error:error.message}));
+    return true;
+  });
 }

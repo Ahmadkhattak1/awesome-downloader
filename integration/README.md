@@ -10,6 +10,6 @@ Captured cookies, authorization, user agent and referrer stay in extension memor
 
 Supported: HTTP(S), resumable byte ranges, unencrypted HLS VOD, TS/fMP4 segments, separate audio/video assembly, MP4 remuxing and MP3 extraction. Unsupported: DASH, live/encrypted HLS, byte-range HLS, arbitrary POST downloads, proxy inheritance and proprietary players. Blob URLs themselves cannot be downloaded; their observed network playlists may be supported.
 
-Ordinary website downloads stay in the browser. Awesome Downloader receives a link only after an explicit extension action such as **Download with Awesome Downloader** or the in-page media chooser. Store distribution and signing are not supplied.
+When a website starts an ordinary download, the extension pauses it and asks whether to use Awesome Downloader or the browser, with **Don't ask again**. The saved choice lives in the desktop app (**Options → Browser downloads**). Choosing Awesome Downloader opens its progress window directly. Closing the question keeps the download in the browser. Store distribution and signing are not supplied.
 
 API references: [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging), [webRequest](https://developer.chrome.com/docs/extensions/reference/api/webRequest), [FFmpeg stream selection](https://ffmpeg.org/ffmpeg.html#Stream-selection).

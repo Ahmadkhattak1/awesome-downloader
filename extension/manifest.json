@@ -3,7 +3,7 @@
   "name": "Awesome Downloader Integration",
   "version": "0.2.0",
   "description": "Send links and detected direct video downloads to Awesome Downloader for Windows.",
-  "permissions": ["nativeMessaging", "storage", "contextMenus", "webRequest"],
+  "permissions": ["nativeMessaging", "storage", "contextMenus", "webRequest", "downloads"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": {"service_worker": "background.js"},
   "commands": {"toggle-video-buttons": {"suggested_key": {"default": "Alt+Shift+D"}, "description": "Turn video download buttons on or off everywhere"}},

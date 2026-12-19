@@ -43,7 +43,8 @@ test('extension manifests reference only files that exist', () => {
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
   assert.equal(manifests[0].version, pkg.version);
   for (const [index, manifest] of manifests.entries()) {
-    assert.equal(manifest.permissions.includes('downloads'), false, `manifest ${index} must not intercept ordinary browser downloads`);
+    // Ordinary downloads are only taken over after the person chooses to (asked by default, see browser-downloads.test.cjs).
+    assert.equal(manifest.permissions.includes('downloads'), true, `manifest ${index} needs downloads to offer the browser-or-app choice`);
     for (const file of manifestFiles(manifest)) {
       const full = path.join(root, 'extension', file);
       assert.ok(existsSync(full), `manifest ${index} references missing file: ${file}`);
@@ -71,6 +72,8 @@ test('uncovered browser and renderer entry scripts parse', () => {
     'extension/menu-behavior.js',
     'extension/button-settings.js',
     'extension/popup.js',
+    'extension/browser-downloads.js',
+    'extension/ask.js',
     'extension/content.js',
     'extension/youtube-page.js',
     'extension/youtube-relay.js',

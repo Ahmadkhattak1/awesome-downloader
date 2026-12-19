@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Download with Awesome Downloader?</title>
+  <link rel="stylesheet" href="ask.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon48.png" alt="">
+    <div>
+      <h1>Where should this download go?</h1>
+      <p id="file" class="file">Loading…</p>
+      <p id="detail" class="detail"></p>
+    </div>
+  </header>
+  <div class="choices">
+    <button type="button" class="primary" id="use-app">Awesome Downloader</button>
+    <button type="button" id="use-browser">Browser</button>
+  </div>
+  <label class="remember"><input type="checkbox" id="remember"> Don’t ask again</label>
+  <p class="hint" id="hint">You can change this later in Awesome Downloader → Options.</p>
+  <p class="error" id="error" role="alert" hidden></p>
+  <script src="browser-downloads.js"></script>
+  <script src="ask.js"></script>
+</body>
+</html>

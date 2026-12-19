@@ -20,8 +20,9 @@ option you choose to the desktop app.
 
 - Choose a detected video or audio quality from the page.
 - Send links, video, and audio from the right-click menu.
-- Leave normal browser downloads in the browser; send a link to Awesome
-  Downloader only when you choose one of the extension's download actions.
+- When a website starts a normal download, ask whether to save it with the
+  browser or Awesome Downloader (or remember your answer). You can change the
+  choice later in the desktop app's Options.
 - Keep detection and download history on your computer; no project analytics or
   advertising service receives your browsing activity.
 
@@ -50,6 +51,9 @@ Awesome Downloader desktop application.
   for the current browser session.
 - **contextMenus:** Adds “Download with Awesome Downloader” actions for links,
   video, audio, and the current page.
+- **downloads:** Pauses a new browser download while asking where it should go,
+  then resumes it in the browser, or hands it to the desktop app and cancels the
+  browser copy only after the app accepts it.
 - **webRequest:** Observes media responses and captures only the request context
   needed to reproduce a transfer the user selects.
 - **http://*/* and https://*/*:** Downloadable files and media can be hosted on
