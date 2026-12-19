@@ -1,5 +1,35 @@
 (() => {
   const api = globalThis.browser || chrome;
+  // Button visibility and look come from the popup. Until the saved choice is
+  // read, keep buttons hidden so a site the person switched off never flashes one.
+  const buttonRules = globalThis.awesomeButtonSettings;
+  const site = buttonRules ? buttonRules.topHostname(globalThis) : '';
+  let buttonSettings = buttonRules && api.storage?.local ? null : {enabled:true,style:'classic',sites:{}};
+  const buttonsAllowed = () => !!buttonSettings && (!buttonRules || buttonRules.enabledFor(buttonSettings, site));
+  const buttonStyle = () => buttonSettings?.style === 'minimal' ? 'minimal' : 'classic';
+  function applySettings(raw) {
+    buttonSettings = buttonRules.normalize(raw);
+    for (const record of records) applyStyle(record);
+    if (!buttonsAllowed()) closeChoosers(); else position();
+  }
+  function onSettingsChanged(changes, area) {
+    if (area === 'local' && buttonRules && changes[buttonRules.KEY]) applySettings(changes[buttonRules.KEY].newValue);
+  }
+  function applyStyle(record) {
+    const style = buttonStyle();
+    if (record.style === style) return;
+    record.style = style;
+    record.shadow.querySelector('.bar')?.classList.toggle('minimal', style === 'minimal');
+    if (style === 'minimal') {
+      record.button.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2v8.2M4.3 6.8 8 10.5l3.7-3.7M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      record.button.title = 'Download this video';
+      record.button.setAttribute('aria-label', 'Download this video');
+    } else {
+      record.button.textContent = '↓ Download this video ▾';
+      record.button.title = '';
+      record.button.removeAttribute?.('aria-label');
+    }
+  }
   const seen = new WeakSet();
   const records = new Set();
   let pending = false;
@@ -25,6 +55,7 @@
     for(const record of records){record.sourceObserver?.disconnect();globalThis.awesomeClickGuard?.unregister(record.host);record.host.remove();}
     records.clear();
     try{api.runtime.onMessage.removeListener(onMessage);}catch{}
+    try{api.storage?.onChanged?.removeListener(onSettingsChanged);}catch{}
   }
   function connected() {
     if(stopped)return false;
@@ -47,10 +78,11 @@
       const host = document.createElement('div');
       host.style.cssText = 'position:fixed;z-index:2147483647;display:none;pointer-events:auto';
       const shadow = host.attachShadow({mode:'closed'});
-      shadow.innerHTML = '<style>:host{font:12px "Segoe UI",Tahoma,sans-serif;color:#17364b}.bar{display:flex;justify-content:flex-end;align-items:stretch}.download,.dismiss{font:12px "Segoe UI",Tahoma,sans-serif;background:linear-gradient(#f7fcff,#c6e2f5);color:#17364b;border:1px solid #719ab7;cursor:default;box-shadow:0 1px 3px #0003;height:27px}.download{border-radius:3px 0 0 3px;padding:3px 9px}.dismiss{width:24px;padding:0;border-left:0;border-radius:0 3px 3px 0;font-size:16px;line-height:20px}.download:hover,.dismiss:hover{background:linear-gradient(#fff,#acd4ef)}.dismiss:hover{color:#8d1c18}.download:disabled{opacity:.65}.chooser{position:fixed;background:#fafafa;color:#222;padding:5px;border:1px solid #8b8b8b;border-radius:2px;width:min(410px,calc(100vw - 10px));box-shadow:2px 3px 8px #0005;max-height:min(330px,55vh);overflow:auto}.chooser p{margin:4px 6px 7px;line-height:1.4}.row{display:block;width:100%;text-align:left;background:transparent;border:0;border-radius:0;box-shadow:none;padding:5px 7px;font:12px "Segoe UI",Tahoma,sans-serif;color:#001845;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row:hover:not(:disabled),.row:focus-visible{background:#dceeff;outline:1px dotted #315b75;outline-offset:-2px}.row:disabled{color:#8a8a8a}</style><div class="bar"><button class="download" type="button">↓ Download this video ▾</button><button class="dismiss" type="button" title="Hide this download panel" aria-label="Hide this download panel">×</button></div>';
+      shadow.innerHTML = '<style>:host{font:12px "Segoe UI",Tahoma,sans-serif;color:#17364b}.bar{display:flex;justify-content:flex-end;align-items:stretch}.download,.dismiss{font:12px "Segoe UI",Tahoma,sans-serif;background:linear-gradient(#f7fcff,#c6e2f5);color:#17364b;border:1px solid #719ab7;cursor:default;box-shadow:0 1px 3px #0003;height:27px}.download{border-radius:3px 0 0 3px;padding:3px 9px}.dismiss{width:24px;padding:0;border-left:0;border-radius:0 3px 3px 0;font-size:16px;line-height:20px}.download:hover,.dismiss:hover{background:linear-gradient(#fff,#acd4ef)}.dismiss:hover{color:#8d1c18}.download:disabled{opacity:.65}.chooser{position:fixed;background:#fafafa;color:#222;padding:5px;border:1px solid #8b8b8b;border-radius:2px;width:min(410px,calc(100vw - 10px));box-shadow:2px 3px 8px #0005;max-height:min(330px,55vh);overflow:auto}.chooser p{margin:4px 6px 7px;line-height:1.4}.row{display:block;width:100%;text-align:left;background:transparent;border:0;border-radius:0;box-shadow:none;padding:5px 7px;font:12px "Segoe UI",Tahoma,sans-serif;color:#001845;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row:hover:not(:disabled),.row:focus-visible{background:#dceeff;outline:1px dotted #315b75;outline-offset:-2px}.row:disabled{color:#8a8a8a}.bar.minimal .dismiss{display:none}.bar.minimal .download{display:flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border-radius:50%;border:1px solid #ffffff70;background:#101418b3;color:#fff;box-shadow:0 1px 4px #0006;opacity:.82;cursor:pointer;transition:opacity .12s,background .12s}.bar.minimal .download:hover,.bar.minimal .download:focus-visible{opacity:1;background:#101418e6;outline:none}.bar.minimal .download:focus-visible{box-shadow:0 0 0 2px #fff,0 0 0 4px #2f7dd1}</style><div class="bar"><button class="download" type="button">↓ Download this video ▾</button><button class="dismiss" type="button" title="Hide this download panel" aria-label="Hide this download panel">×</button></div>';
       const button = shadow.querySelector('.download');
       const dismiss = shadow.querySelector('.dismiss');
       const record = {video, host, shadow, button, dismissed:false, identity:mediaIdentity(video)}; records.add(record);
+      applyStyle(record);
       resizeObserver.observe(video);
       intersectionObserver.observe(video);
       document.documentElement.appendChild(host);
@@ -183,13 +215,15 @@
       const rect = record.video.getBoundingClientRect(),intersection=record.intersection;
       const clipped=intersection?.intersectionRect;
       const visibleRect=clipped&&intersection.isIntersecting?clipped:rect;
-      const visible = !scrolling && !record.dismissed && (!intersection||intersection.isIntersecting) && visibleRect.width > 100 && visibleRect.height > 60 && visibleRect.bottom > 0 && visibleRect.top < innerHeight && visibleRect.right > 0 && visibleRect.left < innerWidth;
+      const visible = buttonsAllowed() && !scrolling && !record.dismissed && (!intersection||intersection.isIntersecting) && visibleRect.width > 100 && visibleRect.height > 60 && visibleRect.bottom > 0 && visibleRect.top < innerHeight && visibleRect.right > 0 && visibleRect.left < innerWidth;
       record.host.style.display = visible ? 'block' : 'none';
       if(!visible){closeChooser(record);continue;}
       const width = record.host.offsetWidth || 180, height = record.host.offsetHeight || 27;
       // Inside a dialog or fullscreen element the bar would be clipped above the video.
-      const above = parent === document.documentElement && visibleRect.top >= height + 6;
-      const top=Math.max(5, Math.min(innerHeight - height - 5,above ? visibleRect.top-height-4 : visibleRect.top+4));
+      // The minimal button always sits inside the player's corner.
+      const minimal = record.style === 'minimal';
+      const above = !minimal && parent === document.documentElement && visibleRect.top >= height + 6;
+      const top=Math.max(5, Math.min(innerHeight - height - 5,above ? visibleRect.top-height-4 : visibleRect.top+(minimal?8:4)));
       const left=Math.max(5, Math.min(innerWidth - width - 5, visibleRect.right - width - 8));
       // Inside a transformed dialog, fixed positions are relative to the
       // dialog, not the viewport. Measure that offset and compensate.
@@ -228,5 +262,9 @@
     return true;
   }
   api.runtime.onMessage.addListener(onMessage);
+  if (buttonRules && api.storage?.local) {
+    try { api.storage.onChanged?.addListener(onSettingsChanged); } catch {}
+    Promise.resolve().then(() => api.storage.local.get(buttonRules.KEY)).then(data => { if (!stopped) applySettings(data?.[buttonRules.KEY]); }, () => { if (!stopped) applySettings(undefined); });
+  }
   scan();
 })();

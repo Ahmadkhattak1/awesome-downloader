@@ -69,6 +69,8 @@ test('uncovered browser and renderer entry scripts parse', () => {
   const files = [
     'renderer/app.js',
     'extension/menu-behavior.js',
+    'extension/button-settings.js',
+    'extension/popup.js',
     'extension/content.js',
     'extension/youtube-page.js',
     'extension/youtube-relay.js',
