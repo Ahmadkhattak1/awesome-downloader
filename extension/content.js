@@ -22,7 +22,7 @@
     clearTimeout(scrollTimer);
     mutationObserver?.disconnect();resizeObserver.disconnect();intersectionObserver.disconnect();
     if(scanFrame!==undefined)cancelAnimationFrame(scanFrame);
-    for(const record of records){record.sourceObserver?.disconnect();record.host.remove();}
+    for(const record of records){record.sourceObserver?.disconnect();globalThis.awesomeClickGuard?.unregister(record.host);record.host.remove();}
     records.clear();
     try{api.runtime.onMessage.removeListener(onMessage);}catch{}
   }
@@ -68,13 +68,14 @@
       record.sourceObserver=new MutationObserver(report);
       record.sourceObserver.observe(video,{attributes:true,attributeFilter:['src'],subtree:true,childList:true});
       report();if(stopped)return;
-      dismiss.addEventListener('click',event=>{
+      globalThis.awesomeClickGuard?.register(host,(event,at)=>claim(record,event,at));
+      onActivate(dismiss,event=>{
         event.preventDefault();event.stopPropagation();
         record.dismissed=true;
         closeChooser(record);
         host.style.display='none';
       });
-      button.addEventListener('click', async event => {
+      onActivate(button, async event => {
         event.preventDefault(); event.stopPropagation();
         const url = direct(video.currentSrc || video.src || video.querySelector('source')?.src);
         {
@@ -99,7 +100,7 @@
               const format=item.format||(/\.m3u8(?:[?#]|$)/i.test(item.url)?'HLS':/\.(mp4|webm|mp3|m4a|mov)(?:[?#]|$)/i.exec(item.url)?.[1]?.toUpperCase()||'Media');
               const title = item.asset ? `Video ${item.asset}` : item.title || document.title || 'Video';
               row.textContent = `${index+1}. ${item.quality || format} · ${format} · ${item.audioState}${item.bitrate ? ' · '+Math.round(item.bitrate/1000)+' kbps' : ''} — ${title}`;
-              row.onclick=async event=>{
+              onActivate(row,async event=>{
                 event.preventDefault();event.stopPropagation();row.disabled=true;
                 hint.textContent='Opening download options…';
                 try{
@@ -110,7 +111,7 @@
                   });
                 }catch(error){hint.textContent=friendlyError(error.message);}
                 row.disabled=!!item.unsupported;
-              };chooser.append(row);
+              });chooser.append(row);
             });
             chooser.addEventListener('keydown',event=>{
               const rows=[...chooser.querySelectorAll('.row:not(:disabled)')];if(!rows.length)return;
@@ -128,6 +129,28 @@
     }
     position();
   }
+  // A control is activated by a normal click, or by the click guard when the
+  // page would otherwise swallow or cover that click.
+  function onActivate(control,handler){
+    control.addEventListener('click',handler);
+    control.addEventListener('awesome-activate',handler);
+  }
+  const inside=(rect,at)=>rect.width>0&&at.x>=rect.left&&at.x<=rect.right&&at.y>=rect.top&&at.y<=rect.bottom;
+  function claim(record,event,at){
+    if(record.host.style.display==='none')return false;
+    const shadow=record.shadow, path=event.composedPath();
+    let control=null, ours=path.includes(record.host);
+    if(event.type==='click'&&event.detail===0&&ours){
+      control=shadow.activeElement?.closest?.('button')||null; // keyboard activation
+    } else {
+      control=[...shadow.querySelectorAll('button')].find(b=>inside(b.getBoundingClientRect(),at))||null;
+      const chooser=shadow.querySelector('.chooser');
+      ours=ours||!!control||!!chooser&&inside(chooser.getBoundingClientRect(),at)||inside(record.host.getBoundingClientRect(),at);
+    }
+    if(!ours)return false;
+    if(event.type==='click'&&control&&!control.disabled)control.dispatchEvent(new CustomEvent('awesome-activate'));
+    return true;
+  }
   function friendlyError(message) { return /native messaging host not found/i.test(message || '') ? 'Chrome cannot find the desktop connector. Open Awesome Downloader → Browser Integration → Refresh browsers, then reload this extension and page. Details: '+message : message; }
   function closeChooser(record,restoreFocus=false){
     const chooser=record.shadow.querySelector('.chooser');if(!chooser)return false;
@@ -140,13 +163,22 @@
     }
     position();
   }
+  // A video in a modal dialog or an open popover sits in the browser's top
+  // layer, above any z-index, and a modal makes the rest of the page inert.
+  // The button must live in that same layer to be seen and clicked.
+  function topLayerAncestor(video){
+    for(let node=video.parentElement;node;node=node.parentElement){
+      try{if(node.matches('dialog:modal,[popover]:popover-open'))return node;}catch{return null;}
+    }
+    return null;
+  }
   function position() {
     if(!connected())return;
     for (const record of records) {
-      if (!record.video.isConnected) { resizeObserver.unobserve(record.video); intersectionObserver.unobserve(record.video); record.sourceObserver.disconnect(); record.host.remove(); records.delete(record); continue; }
+      if (!record.video.isConnected) { resizeObserver.unobserve(record.video); intersectionObserver.unobserve(record.video); record.sourceObserver.disconnect(); globalThis.awesomeClickGuard?.unregister(record.host); record.host.remove(); records.delete(record); continue; }
       const identity=mediaIdentity(record.video);if(identity!==record.identity){record.identity=identity;record.dismissed=false;closeChooser(record);}
       const fullscreen=document.fullscreenElement;
-      const parent=fullscreen && fullscreen !== record.video && fullscreen.contains(record.video) ? fullscreen : document.documentElement;
+      const parent=fullscreen && fullscreen !== record.video && fullscreen.contains(record.video) ? fullscreen : topLayerAncestor(record.video) || document.documentElement;
       if(record.host.parentNode !== parent) parent.appendChild(record.host);
       const rect = record.video.getBoundingClientRect(),intersection=record.intersection;
       const clipped=intersection?.intersectionRect;
@@ -155,16 +187,22 @@
       record.host.style.display = visible ? 'block' : 'none';
       if(!visible){closeChooser(record);continue;}
       const width = record.host.offsetWidth || 180, height = record.host.offsetHeight || 27;
-      const above = visibleRect.top >= height + 6;
-      record.host.style.top = `${Math.max(5, Math.min(innerHeight - height - 5,above ? visibleRect.top-height-4 : visibleRect.top+4))}px`;
-      record.host.style.left = `${Math.max(5, Math.min(innerWidth - width - 5, visibleRect.right - width - 8))}px`;
+      // Inside a dialog or fullscreen element the bar would be clipped above the video.
+      const above = parent === document.documentElement && visibleRect.top >= height + 6;
+      const top=Math.max(5, Math.min(innerHeight - height - 5,above ? visibleRect.top-height-4 : visibleRect.top+4));
+      const left=Math.max(5, Math.min(innerWidth - width - 5, visibleRect.right - width - 8));
+      // Inside a transformed dialog, fixed positions are relative to the
+      // dialog, not the viewport. Measure that offset and compensate.
+      record.host.style.top=`${top}px`;record.host.style.left=`${left}px`;
+      const placed=record.host.getBoundingClientRect(), dx=placed.left-left, dy=placed.top-top;
+      if(Math.abs(dx)>0.5||Math.abs(dy)>0.5){record.host.style.top=`${top-dy}px`;record.host.style.left=`${left-dx}px`;}
       const chooser=record.shadow.querySelector('.chooser');
       if(chooser){
         const chooserWidth=Math.min(410,innerWidth-10), chooserHeight=Math.min(chooser.scrollHeight||330,Math.min(330,innerHeight*.55));
         const hostRect=record.host.getBoundingClientRect();
-        chooser.style.left=`${Math.max(5,Math.min(innerWidth-chooserWidth-5,hostRect.right-chooserWidth))}px`;
+        chooser.style.left=`${Math.max(5,Math.min(innerWidth-chooserWidth-5,hostRect.right-chooserWidth))-dx}px`;
         const below=hostRect.bottom+4, aboveMenu=hostRect.top-chooserHeight-4;
-        chooser.style.top=`${below+chooserHeight<=innerHeight-5?below:Math.max(5,aboveMenu)}px`;
+        chooser.style.top=`${(below+chooserHeight<=innerHeight-5?below:Math.max(5,aboveMenu))-dy}px`;
       }
     }
   }
