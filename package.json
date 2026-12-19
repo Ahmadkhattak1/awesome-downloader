@@ -1,7 +1,7 @@
 {
   "name": "awesome-downloader",
   "version": "0.1.2",
-  "description": "A Windows download manager with segmented transfers and browser video capture",
+  "description": "A download manager for Windows, macOS and Linux with segmented transfers and browser video capture",
   "main": "desktop/main.cjs",
   "private": true,
   "repository": {
@@ -18,7 +18,9 @@
     "test": "node --test tests/*.test.mjs integration/*.test.cjs extension/*.test.cjs",
     "package": "electron-builder --win dir",
     "dist": "electron-builder --win nsis --x64 --publish never",
-    "dist:portable": "electron-builder --win portable --x64 --publish never"
+    "dist:portable": "electron-builder --win portable --x64 --publish never",
+    "dist:mac": "electron-builder --mac --x64 --arm64 --publish never",
+    "dist:linux": "electron-builder --linux --x64 --publish never"
   },
   "devDependencies": {
     "electron": "44.9.1",
@@ -53,14 +55,6 @@
     "asar": true,
     "extraResources": [
       {
-        "from": "node_modules/ffmpeg-static/ffmpeg.exe.LICENSE",
-        "to": "licenses/FFmpeg-LICENSE.txt"
-      },
-      {
-        "from": "node_modules/ffmpeg-static/ffmpeg.exe.README",
-        "to": "licenses/FFmpeg-BUILD.txt"
-      },
-      {
         "from": "node_modules/ffmpeg-static/LICENSE",
         "to": "licenses/ffmpeg-static-LICENSE.txt"
       },
@@ -73,6 +67,7 @@
         "to": "tools",
         "filter": [
           "yt-dlp.exe",
+          "yt-dlp",
           "*.txt"
         ]
       },
@@ -97,7 +92,8 @@
       }
     ],
     "asarUnpack": [
-      "node_modules/ffmpeg-static/ffmpeg.exe"
+      "node_modules/ffmpeg-static/ffmpeg.exe",
+      "node_modules/ffmpeg-static/ffmpeg"
     ],
     "win": {
       "target": [
@@ -109,7 +105,17 @@
         }
       ],
       "icon": "build/icon.ico",
-      "signExecutable": false
+      "signExecutable": false,
+      "extraResources": [
+        {
+          "from": "node_modules/ffmpeg-static/ffmpeg.exe.LICENSE",
+          "to": "licenses/FFmpeg-LICENSE.txt"
+        },
+        {
+          "from": "node_modules/ffmpeg-static/ffmpeg.exe.README",
+          "to": "licenses/FFmpeg-BUILD.txt"
+        }
+      ]
     },
     "portable": {
       "artifactName": "Awesome-Downloader-${version}-Windows.exe"
@@ -123,6 +129,75 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Awesome Downloader",
       "artifactName": "Awesome-Downloader-Setup.exe"
+    },
+    "afterPack": "build/after-pack.cjs",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.utilities",
+      "artifactName": "Awesome-Downloader-${version}-mac-${arch}.${ext}",
+      "hardenedRuntime": false,
+      "extraResources": [
+        {
+          "from": "node_modules/ffmpeg-static/ffmpeg.LICENSE",
+          "to": "licenses/FFmpeg-LICENSE.txt"
+        },
+        {
+          "from": "node_modules/ffmpeg-static/ffmpeg.README",
+          "to": "licenses/FFmpeg-BUILD.txt"
+        }
+      ]
+    },
+    "dmg": {
+      "artifactName": "Awesome-Downloader-${version}-mac-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "Network",
+      "executableName": "awesome-downloader",
+      "maintainer": "Awesome Downloader contributors <noreply@users.noreply.github.com>",
+      "synopsis": "Download manager with browser video capture",
+      "artifactName": "Awesome-Downloader-${version}-linux-${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": "node_modules/ffmpeg-static/ffmpeg.LICENSE",
+          "to": "licenses/FFmpeg-LICENSE.txt"
+        },
+        {
+          "from": "node_modules/ffmpeg-static/ffmpeg.README",
+          "to": "licenses/FFmpeg-BUILD.txt"
+        }
+      ],
+      "syncDesktopName": true
     }
   },
   "dependencies": {
@@ -134,5 +209,7 @@
     "app-builder-lib": {
       "minimatch": "11.0.1"
     }
-  }
+  },
+  "homepage": "https://github.com/Ahmadkhattak1/awesome-downloader",
+  "desktopName": "awesome-downloader.desktop"
 }

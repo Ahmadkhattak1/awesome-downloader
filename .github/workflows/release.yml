@@ -1,12 +1,70 @@
-name: Build Windows release candidate
+name: Release
+# Push a tag such as v0.2.0 (matching package.json "version") to build installers
+# for Windows, macOS and Linux and publish them as one GitHub release.
+# Run it manually from the Actions tab to build all installers as workflow
+# artifacts without publishing anything.
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: check
+        name: Check the tag matches package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version. Bump the version first."
+              exit 1
+            fi
+            echo publish=true >> "$GITHUB_OUTPUT"
+          else
+            echo publish=false >> "$GITHUB_OUTPUT"
+          fi
+      - name: Create a draft release
+        if: steps.check.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            prerelease=""
+            case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+            gh release create "$GITHUB_REF_NAME" --draft $prerelease --verify-tag --title "Awesome Downloader ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
+
   build:
-    runs-on: windows-latest
-    timeout-minutes: 30
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+            command: npm run dist
+          - os: macos-latest
+            name: macos
+            command: npm run dist:mac --
+          - os: ubuntu-latest
+            name: linux
+            command: npm run dist:linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -15,15 +73,75 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run dist
-      - name: Create SHA-256 file
-        shell: powershell
-        run: (Get-FileHash release/Awesome-Downloader-Setup.exe -Algorithm SHA256).Hash.ToLower() + '  Awesome-Downloader-Setup.exe' | Set-Content release/SHA256SUMS.txt
+      - name: Build installers
+        if: matrix.name != 'macos'
+        shell: bash
+        run: ${{ matrix.command }}
+      - name: Build macOS apps (Intel and Apple Silicon)
+        if: matrix.name == 'macos'
+        shell: bash
+        env:
+          # Optional: add these repository secrets to sign and notarize with an
+          # Apple Developer ID. Without them the app is ad-hoc signed and macOS
+          # asks users to allow it once in System Settings > Privacy & Security.
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE_P12_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$CSC_LINK" ]; then
+            ${{ matrix.command }} -c.mac.hardenedRuntime=true
+          else
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            ${{ matrix.command }} -c.mac.identity=-
+          fi
+      - name: List release files
+        shell: bash
+        run: |
+          cd release
+          shopt -s nullglob
+          : > ../release-files.txt
+          for file in *.exe *.dmg *.zip *.AppImage *.deb *.yml *.blockmap; do
+            case "$file" in builder-*) ;; *) echo "$file" >> ../release-files.txt ;; esac
+          done
+          cat ../release-files.txt
+          [ -s ../release-files.txt ] || { echo "::error::No installers were built."; exit 1; }
+          if command -v sha256sum >/dev/null; then xargs sha256sum < ../release-files.txt > "SHA256SUMS-${{ matrix.name }}.txt"
+          else xargs shasum -a 256 < ../release-files.txt > "SHA256SUMS-${{ matrix.name }}.txt"; fi
+          echo "SHA256SUMS-${{ matrix.name }}.txt" >> ../release-files.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unsigned-windows-release-candidate
+          name: awesome-downloader-${{ matrix.name }}
           path: |
-            release/Awesome-Downloader-Setup.exe
-            release/SHA256SUMS.txt
+            release/*.exe
+            release/*.dmg
+            release/*.zip
+            release/*.AppImage
+            release/*.deb
+            release/*.yml
+            release/*.blockmap
+            release/SHA256SUMS-*.txt
+            !release/builder-*.yml
           if-no-files-found: error
           retention-days: 7
+      - name: Upload to the draft release
+        if: needs.prepare.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: cd release && xargs gh release upload "$GITHUB_REF_NAME" --clobber < ../release-files.txt
+
+  publish:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false
